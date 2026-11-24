@@ -7,7 +7,7 @@ export const prod: EnvironmentSettings = {
   // Off until the gateway serves /oauth/client-metadata.json without sign-in or Bot Protection.
   mcpClientMetadataDocument: false,
   secrets: { allowPlaintext: false },
-  network: { connectAttemptTimeoutMs: null },
+  network: { connectAttemptTimeoutMs: null, privateDestinations: [] },
   // Loaded from STRIPE_PRICE_* and STRIPE_PORTAL_* env vars when set (scripts/stripe-setup.mjs prints them).
   plans: null,
 };

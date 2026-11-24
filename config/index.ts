@@ -1,4 +1,5 @@
 import { common } from "./common";
+import { privateDestinationProblems } from "../lib/net/destination-policy";
 import { local } from "./local";
 import { plansFromEnv } from "./plans";
 import { prod } from "./prod";
@@ -81,7 +82,7 @@ export const secrets = {
  * change Node's connection defaults.
  */
 export function settingsProblems(name: Environment, settings: Settings): string[] {
-  const problems = [...demoDatasetProblems(settings), ...planProblems(settings)];
+  const problems = [...demoDatasetProblems(settings), ...planProblems(settings), ...privateDestinationProblems(settings.network.privateDestinations)];
   if (settings.mcpClientMetadataDocument && !/^https:\/\/[^/]+$/.test(settings.appOrigin)) {
     problems.push(`${name}: mcpClientMetadataDocument needs an https:// appOrigin, which authorization servers can fetch from`);
   }
