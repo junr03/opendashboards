@@ -1,14 +1,9 @@
 import posthog from "posthog-js";
 
-// Thesys' PostHog project and proxy, shared with openui.com; lib/analytics.ts sends the server's events there.
-// The key is set only on our production deployment, so copies of OpenDashboards send nothing.
+// Analytics is opt-in and sent only to the deployment operator's own endpoint.
 const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-
-if (key) {
-  posthog.init(key, {
-    api_host: "https://dgoeivjus9jfp.cloudfront.net",
-    capture_pageview: "history_change",
-    disable_surveys: true,
-  });
+const host = process.env.NEXT_PUBLIC_POSTHOG_HOST;
+if (key && host) {
+  posthog.init(key, { api_host: host, capture_pageview: "history_change", disable_surveys: true });
   posthog.register({ app: "opendashboards" });
 }

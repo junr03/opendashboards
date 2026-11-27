@@ -1,7 +1,6 @@
 "use client";
 
-import { OpenUICloudProvider } from "@openuidev/react-ui/cloud";
-import { PanelRightCloseIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ChevronLeftIcon, PanelRightCloseIcon, SparklesIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -230,9 +229,7 @@ export function AppWorkspace({
   if (creating?.done && !showCreating) setCreating(null);
 
   return (
-    // One Cloud connection for the workspace: the chat and the dashboard
-    // share its token and artifact cache. The token is this app's own.
-    <OpenUICloudProvider token={frontendTokenPath(appId)}>
+    // Share completed dashboard responses between the chat and the dashboard view.
     <DashboardResponsesContext value={dashboardResponses}>
     <BuildPanelContext value={buildPanel}>
     <BuildRunningContext value={buildRunningValue}>
@@ -320,7 +317,6 @@ export function AppWorkspace({
     </BuildRunningContext>
     </BuildPanelContext>
     </DashboardResponsesContext>
-    </OpenUICloudProvider>
   );
 }
 

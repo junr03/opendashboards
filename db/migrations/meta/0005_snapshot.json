@@ -1,5 +1,5 @@
 {
-  "id": "d531f049-e258-4908-8166-6e349dea3ae1",
+  "id": "fe616304-d023-4d07-abc8-a2374edf4cc1",
   "prevId": "85d70323-a393-4066-bc93-4a500dcc72c1",
   "version": "7",
   "dialect": "postgresql",
@@ -79,165 +79,6 @@
           "columns": [
             "app_id",
             "connection_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.app_guests": {
-      "name": "app_guests",
-      "schema": "",
-      "columns": {
-        "app_id": {
-          "name": "app_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invited_by": {
-          "name": "invited_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "app_guests_email_idx": {
-          "name": "app_guests_email_idx",
-          "columns": [
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "app_guests_app_id_apps_id_fk": {
-          "name": "app_guests_app_id_apps_id_fk",
-          "tableFrom": "app_guests",
-          "tableTo": "apps",
-          "columnsFrom": [
-            "app_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "app_guests_app_id_email_pk": {
-          "name": "app_guests_app_id_email_pk",
-          "columns": [
-            "app_id",
-            "email"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.app_members": {
-      "name": "app_members",
-      "schema": "",
-      "columns": {
-        "app_id": {
-          "name": "app_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "access": {
-          "name": "access",
-          "type": "app_member_access",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "added_by": {
-          "name": "added_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "app_members_user_id_idx": {
-          "name": "app_members_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "app_members_app_id_apps_id_fk": {
-          "name": "app_members_app_id_apps_id_fk",
-          "tableFrom": "app_members",
-          "tableTo": "apps",
-          "columnsFrom": [
-            "app_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "app_members_app_id_user_id_pk": {
-          "name": "app_members_app_id_user_id_pk",
-          "columns": [
-            "app_id",
-            "user_id"
           ]
         }
       },
@@ -350,20 +191,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "team_access": {
-          "name": "team_access",
-          "type": "app_team_access",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'private'"
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -418,36 +245,140 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.chat_turns": {
+      "name": "chat_turns",
+      "schema": "",
+      "columns": {
+        "sequence": {
+          "name": "sequence",
+          "type": "serial",
+          "primaryKey": false,
+          "notNull": true
         },
-        "apps_org_id_idx": {
-          "name": "apps_org_id_idx",
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "run_id": {
+          "name": "run_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "messages": {
+          "name": "messages",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "chat_turns_thread_run_idx": {
+          "name": "chat_turns_thread_run_idx",
           "columns": [
             {
-              "expression": "org_id",
+              "expression": "thread_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "updated_at",
+              "expression": "run_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             }
           ],
-          "isUnique": false,
+          "isUnique": true,
           "concurrently": false,
           "method": "btree",
           "with": {}
         }
       },
       "foreignKeys": {
-        "apps_org_id_orgs_id_fk": {
-          "name": "apps_org_id_orgs_id_fk",
-          "tableFrom": "apps",
-          "tableTo": "orgs",
+        "chat_turns_thread_id_app_threads_thread_id_fk": {
+          "name": "chat_turns_thread_id_app_threads_thread_id_fk",
+          "tableFrom": "chat_turns",
+          "tableTo": "app_threads",
           "columnsFrom": [
-            "org_id"
+            "thread_id"
+          ],
+          "columnsTo": [
+            "thread_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.dashboard_artifacts": {
+      "name": "dashboard_artifacts",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "app_id": {
+          "name": "app_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "dashboard_artifacts_app_id_apps_id_fk": {
+          "name": "dashboard_artifacts_app_id_apps_id_fk",
+          "tableFrom": "dashboard_artifacts",
+          "tableTo": "apps",
+          "columnsFrom": [
+            "app_id"
           ],
           "columnsTo": [
             "id"
@@ -462,44 +393,31 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.connection_sign_ins": {
-      "name": "connection_sign_ins",
+    "public.dashboard_versions": {
+      "name": "dashboard_versions",
       "schema": "",
       "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "connection_id": {
-          "name": "connection_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
+        "artifact_id": {
+          "name": "artifact_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "secret": {
-          "name": "secret",
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "program": {
+          "name": "program",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scripts": {
+          "name": "scripts",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "connection_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_checked_at": {
-          "name": "last_checked_at",
-          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true
         },
@@ -509,60 +427,16 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
         }
       },
-      "indexes": {
-        "connection_sign_ins_connection_user_idx": {
-          "name": "connection_sign_ins_connection_user_idx",
-          "columns": [
-            {
-              "expression": "connection_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "connection_sign_ins_user_id_idx": {
-          "name": "connection_sign_ins_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
+      "indexes": {},
       "foreignKeys": {
-        "connection_sign_ins_connection_id_data_connections_id_fk": {
-          "name": "connection_sign_ins_connection_id_data_connections_id_fk",
-          "tableFrom": "connection_sign_ins",
-          "tableTo": "data_connections",
+        "dashboard_versions_artifact_id_dashboard_artifacts_id_fk": {
+          "name": "dashboard_versions_artifact_id_dashboard_artifacts_id_fk",
+          "tableFrom": "dashboard_versions",
+          "tableTo": "dashboard_artifacts",
           "columnsFrom": [
-            "connection_id"
+            "artifact_id"
           ],
           "columnsTo": [
             "id"
@@ -571,7 +445,15 @@
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "dashboard_versions_artifact_id_version_pk": {
+          "name": "dashboard_versions_artifact_id_version_pk",
+          "columns": [
+            "artifact_id",
+            "version"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -700,20 +582,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sharing": {
-          "name": "sharing",
-          "type": "connection_sharing",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'org'"
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -795,26 +663,11 @@
           "method": "btree",
           "with": {}
         },
-        "data_connections_org_id_idx": {
-          "name": "data_connections_org_id_idx",
+        "data_connections_user_demo_idx": {
+          "name": "data_connections_user_demo_idx",
           "columns": [
             {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "data_connections_org_demo_idx": {
-          "name": "data_connections_org_demo_idx",
-          "columns": [
-            {
-              "expression": "org_id",
+              "expression": "user_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -832,28 +685,14 @@
           "with": {}
         }
       },
-      "foreignKeys": {
-        "data_connections_org_id_orgs_id_fk": {
-          "name": "data_connections_org_id_orgs_id_fk",
-          "tableFrom": "data_connections",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
         "data_connections_secret_or_demo": {
           "name": "data_connections_secret_or_demo",
-          "value": "CASE WHEN \"data_connections\".\"demo_dataset\" IS NOT NULL THEN \"data_connections\".\"secret\" IS NULL WHEN \"data_connections\".\"config\" -> 'oauth' IS NULL THEN \"data_connections\".\"secret\" IS NOT NULL ELSE true END"
+          "value": "(\"data_connections\".\"demo_dataset\" IS NULL) = (\"data_connections\".\"secret\" IS NOT NULL)"
         }
       },
       "isRLSEnabled": false
@@ -874,25 +713,11 @@
           "primaryKey": false,
           "notNull": true
         },
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
         "connection_id": {
           "name": "connection_id",
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
-        },
-        "sharing": {
-          "name": "sharing",
-          "type": "connection_sharing",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'personal'"
         },
         "name": {
           "name": "name",
@@ -944,19 +769,6 @@
         }
       },
       "foreignKeys": {
-        "mcp_oauth_sign_ins_org_id_orgs_id_fk": {
-          "name": "mcp_oauth_sign_ins_org_id_orgs_id_fk",
-          "tableFrom": "mcp_oauth_sign_ins",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "mcp_oauth_sign_ins_connection_id_data_connections_id_fk": {
           "name": "mcp_oauth_sign_ins_connection_id_data_connections_id_fk",
           "tableFrom": "mcp_oauth_sign_ins",
@@ -976,287 +788,9 @@
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
-    },
-    "public.org_invites": {
-      "name": "org_invites",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "org_role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invited_by": {
-          "name": "invited_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "org_invites_email_idx": {
-          "name": "org_invites_email_idx",
-          "columns": [
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "org_invites_org_id_orgs_id_fk": {
-          "name": "org_invites_org_id_orgs_id_fk",
-          "tableFrom": "org_invites",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "org_invites_org_id_email_pk": {
-          "name": "org_invites_org_id_email_pk",
-          "columns": [
-            "org_id",
-            "email"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.org_members": {
-      "name": "org_members",
-      "schema": "",
-      "columns": {
-        "org_id": {
-          "name": "org_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "org_role",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "added_by": {
-          "name": "added_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "org_members_user_id_idx": {
-          "name": "org_members_user_id_idx",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "org_members_org_id_orgs_id_fk": {
-          "name": "org_members_org_id_orgs_id_fk",
-          "tableFrom": "org_members",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "org_members_org_id_user_id_pk": {
-          "name": "org_members_org_id_user_id_pk",
-          "columns": [
-            "org_id",
-            "user_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.orgs": {
-      "name": "orgs",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.users": {
-      "name": "users",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "email": {
-          "name": "email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "users_email_idx": {
-          "name": "users_email_idx",
-          "columns": [
-            {
-              "expression": "email",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
     }
   },
   "enums": {
-    "public.app_member_access": {
-      "name": "app_member_access",
-      "schema": "public",
-      "values": [
-        "view",
-        "edit"
-      ]
-    },
-    "public.app_team_access": {
-      "name": "app_team_access",
-      "schema": "public",
-      "values": [
-        "private",
-        "view",
-        "edit"
-      ]
-    },
-    "public.connection_sharing": {
-      "name": "connection_sharing",
-      "schema": "public",
-      "values": [
-        "personal",
-        "org"
-      ]
-    },
     "public.connection_status": {
       "name": "connection_status",
       "schema": "public",
@@ -1278,15 +812,6 @@
         "ga4",
         "searchconsole",
         "mcp"
-      ]
-    },
-    "public.org_role": {
-      "name": "org_role",
-      "schema": "public",
-      "values": [
-        "admin",
-        "editor",
-        "viewer"
       ]
     }
   },

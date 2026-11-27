@@ -8,7 +8,6 @@ import {
   type MarkDownRendererProps,
   ThemeProvider,
   ToolCallTimeline,
-  useOpenuiCloudStorage,
   useThread,
   useThreadList,
   useToolActivities,
@@ -46,15 +45,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { dashboardPath, frontendTokenPath, parseAppPath } from "@/lib/apps/paths";
+import { dashboardPath, parseAppPath } from "@/lib/apps/paths";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 import { usePublishDashboardResponse, useSetBuildRunning, useSetCreatingDashboard } from "./app-workspace";
-import { scopeStorageToApp } from "@/lib/apps/thread-storage";
+import { localThreadStorage } from "@/lib/apps/thread-storage";
 import { cn } from "@/lib/utils";
 
 type Dashboard = { id: string; artifactId: string };
 
-/** The dashboard a create/edit response is for, read as Cloud writes it. */
+/** The dashboard a create/edit response is for, read from the local tool response. */
 function artifactIdOf(response: string): string | null {
   const id = parseMessage(response).attributes.artifact_id;
   return typeof id === "string" ? id : null;
@@ -65,10 +64,10 @@ const markdownOptions: MarkDownRendererProps["options"] = { remarkPlugins: [[rem
 type AssistantMessage = Extract<Message, { role: "assistant" }>;
 
 /**
- * The Build panel: a slim chat over the app's own threads in OpenUI Cloud.
+ * The Build panel: a slim chat over the app's own threads in Postgres.
  *
  * Chat state, streaming and storage are react-headless's (`ChatProvider`,
- * `agUIAdapter`, `useOpenuiCloudStorage`); the "Working / Behind the scenes"
+ * `agUIAdapter`, local storage); the "Working / Behind the scenes"
  * timeline and Markdown are react-ui's own components. OpenDashboards only lays them
  * out for a narrow panel, the way Agent Interface lays them out full screen.
  */
@@ -85,11 +84,10 @@ export function BuildChat({
   // hasPendingPrompt off mid-send, and reopening a thread then would abort it.
   const [startedWithPrompt] = useState(hasPendingPrompt);
   const viewOnly = useViewOnly();
-  const cloud = useOpenuiCloudStorage({ token: frontendTokenPath(appId) });
   // Set when this session starts a conversation of its own: there's then nothing to reopen.
   const startedThread = useRef(false);
   const storage = useMemo(() => {
-    const scoped = scopeStorageToApp(cloud, appId);
+    const scoped = localThreadStorage(appId);
     return {
       ...scoped,
       thread: {
@@ -100,7 +98,7 @@ export function BuildChat({
         },
       },
     };
-  }, [cloud, appId]);
+  }, [appId]);
   // The dashboard on screen: the one in the URL, or the app's first on its home.
   const pathname = usePathname();
   const { dashboardId } = parseAppPath(pathname);
@@ -536,7 +534,7 @@ function TurnEffects({
     });
   }, [appId, hasPendingPrompt, processMessage, router]);
 
-  // Cloud's create/edit responses go to the dashboard they're for as they
+  // Local create/edit responses go to the dashboard they're for as they
   // arrive, so an open dashboard follows the edit; a new one opens to be watched.
   const messages = useThread((s) => s.messages);
   const publish = usePublishDashboardResponse();

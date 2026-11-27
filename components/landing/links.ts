@@ -1,6 +1,6 @@
-/** Where the landing page points. */
+/** Where this independent fork's landing page points. */
 export const LINKS = {
-  github: "https://github.com/thesysdev/opendashboards",
+  github: "https://github.com/junr03/opendashboards",
   app: "/apps",
   /* The Billing section of the workspace you were last in: where paid plans are bought. */
   billing: "/billing",

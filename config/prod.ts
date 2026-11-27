@@ -2,9 +2,8 @@ import type { EnvironmentSettings } from "./settings";
 
 /** Production builds and `next start`, behind the gateway. */
 export const prod: EnvironmentSettings = {
-  auth: { devUser: null, publicHost: "opendashboards.com" },
-  appOrigin: "https://opendashboards.com",
-  // Off until the gateway serves /oauth/client-metadata.json without sign-in or Bot Protection.
+  auth: { devUser: null, publicHost: new URL(process.env.APP_ORIGIN ?? "https://localhost").host },
+  appOrigin: process.env.APP_ORIGIN ?? "https://localhost",
   mcpClientMetadataDocument: false,
   secrets: { allowPlaintext: false },
   network: { connectAttemptTimeoutMs: null, privateDestinations: [] },

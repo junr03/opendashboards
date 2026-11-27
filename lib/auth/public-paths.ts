@@ -7,6 +7,8 @@
 const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   "/",
   "/pricing",
+  "/login",
+  "/auth/login",
   "/icon.svg",
   "/shiro-logo.svg",
   "/robots.txt",

@@ -1,7 +1,7 @@
 import { and, asc, count, eq, gt, sql } from "drizzle-orm";
 
 import type { Database } from "@/lib/db";
-import { dashboards } from "@/lib/db/schema";
+import { dashboardArtifacts, dashboards } from "@/lib/db/schema";
 import { appAccess, appFacts, type AppGrant } from "@/lib/orgs/access";
 import { can } from "@/lib/orgs/policy";
 import { OPEN_GATE, type Gate } from "@/lib/entitlements";
@@ -62,6 +62,7 @@ export function createDashboardService({ db, gate = OPEN_GATE }: { db: Database;
           )
           .returning({ position: dashboards.position });
         if (!removed) return false;
+        await tx.delete(dashboardArtifacts).where(and(eq(dashboardArtifacts.id, artifactId), eq(dashboardArtifacts.userId, userId), eq(dashboardArtifacts.appId, appId)));
         await tx
           .update(dashboards)
           .set({ position: sql`${dashboards.position} - 1` })

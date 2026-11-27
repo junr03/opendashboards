@@ -57,16 +57,13 @@ export type DemoData = {
 
 /** The same in every environment. */
 export type CommonSettings = {
-  openui: {
-    /** OpenUI Cloud's API: artifacts, conversations, frontend tokens. */
-    apiUrl: string;
-    /** OpenUI Gateway, for the Build agent's model calls. */
-    gatewayUrl: string;
-    /** The model that runs the Build agent. */
+  inference: {
+    /** Operator-controlled OpenAI-compatible inference endpoint. Never chosen by application users. */
+    baseUrl: string;
+    /** The model that runs the Build agent and builds dashboards. */
     model: string;
-    /** The model that builds dashboards, and how hard it thinks on each of its calls. */
     dashboardModel: string;
-    dashboardReasoningEffort: "minimal" | "low" | "medium" | "high";
+    timeoutMs: number;
     /** Model rounds per Build turn, tool calls included. */
     maxAgentRounds: number;
   };

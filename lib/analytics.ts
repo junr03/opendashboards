@@ -6,8 +6,8 @@ import { PostHog } from "posthog-node";
 // Thesys' PostHog project, shared with openui.com and the Thesys console, through
 // its proxy. The key is set only on our production deployment, so copies of
 // OpenDashboards send nothing (instrumentation-client.ts reads it too).
-const POSTHOG_KEY = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-const POSTHOG_HOST = "https://dgoeivjus9jfp.cloudfront.net";
+const POSTHOG_KEY = process.env.POSTHOG_KEY;
+const POSTHOG_HOST = process.env.POSTHOG_HOST;
 
 /**
  * Our own PostHog group type for orgs (workspaces in the UI). Not "org": that
@@ -19,7 +19,7 @@ let client: PostHog | undefined;
 
 /** The PostHog client, on our production deployment only. */
 function posthog(): PostHog | undefined {
-  if (!POSTHOG_KEY || process.env.VERCEL_ENV !== "production") return undefined;
+  if (!POSTHOG_KEY || !POSTHOG_HOST) return undefined;
   return (client ??= new PostHog(POSTHOG_KEY, { host: POSTHOG_HOST }));
 }
 

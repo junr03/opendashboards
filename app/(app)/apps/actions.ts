@@ -10,7 +10,7 @@ import { track } from "@/lib/analytics";
 import { getAppService } from "@/lib/apps";
 import { getConnectionService } from "@/lib/connections";
 import { fail, type AppResult } from "@/lib/apps/errors";
-import { deleteAppDashboardsInCloud, deleteDashboard, getDashboardService, shareDashboardsWithApp } from "@/lib/dashboards";
+import { deleteDashboard, getDashboardService } from "@/lib/dashboards";
 import { getAppGrant, inWorkspace, memberOf, requireKnownUser } from "@/lib/orgs";
 import { decide, refusal } from "@/lib/orgs/policy";
 import { appPath, workspacePath } from "@/lib/apps/paths";
@@ -76,12 +76,6 @@ export async function setAppTeamAccessAction(input: unknown): Promise<AppResult>
   if (!app) return fail({ code: "not_found", message: "This app doesn't exist or was deleted." });
   const sharing = decide("appSharing", "update", app.facts);
   if (!sharing.allowed) return refusal(sharing);
-  if (teamAccess !== "private") {
-    const shared = await shareDashboardsWithApp(id, app.dashboards.map((dashboard) => dashboard.artifactId));
-    if (!shared) {
-      return fail({ code: "internal", message: "OpenUI Cloud couldn't share the app's dashboards. Nothing changed. Try again." });
-    }
-  }
   const result = await getAppService().setTeamAccess(user.id, parsed.data);
   if (result.ok) {
     track(user.id, "app_sharing_changed", { app_id: id, team_access: teamAccess }, app.orgId);
@@ -105,8 +99,6 @@ export async function addAppGuestAction(input: unknown): Promise<AppResult> {
   if (!app) return fail({ code: "not_found", message: "This app doesn't exist or was deleted." });
   const adding = decide("guest", "create", app.facts);
   if (!adding.allowed) return refusal(adding);
-  const shared = await shareDashboardsWithApp(app.id, app.dashboards.map((dashboard) => dashboard.artifactId));
-  if (!shared) return fail({ code: "internal", message: "OpenUI Cloud couldn't share the app's dashboards. Nothing changed. Try again." });
   const result = await getAppService().addGuest(user.id, parsed.data);
   if (result.ok) {
     // That a guest was added, never who.
@@ -139,8 +131,6 @@ export async function shareAppWithMemberAction(input: unknown): Promise<AppResul
   if (!app) return fail({ code: "not_found", message: "This app doesn't exist or was deleted." });
   const sharing = decide("appSharing", "create", app.facts);
   if (!sharing.allowed) return refusal(sharing);
-  const shared = await shareDashboardsWithApp(app.id, app.dashboards.map((dashboard) => dashboard.artifactId));
-  if (!shared) return fail({ code: "internal", message: "OpenUI Cloud couldn't share the app's dashboards. Nothing changed. Try again." });
   const result = await getAppService().shareWithMember(user.id, parsed.data);
   if (result.ok) {
     // That it was shared with a teammate, never with whom.
@@ -169,15 +159,10 @@ export async function addAppConnectionAction(input: unknown): Promise<AppResult>
 /** Deletes the app and goes back to the list. Returns only on failure. */
 export async function deleteAppAction(input: unknown): Promise<AppResult<never>> {
   const user = await requireKnownUser();
-  // Its dashboards live in OpenUI Cloud; delete them first so none are left behind.
+  // Deletion cascades to local dashboard content, versions and chat turns.
   const appId = (input as { id?: unknown } | null)?.id;
   // Back to the app's own workspace afterwards.
   const orgId = typeof appId === "string" ? (await getAppGrant(appId))?.orgId : undefined;
-  if (typeof appId === "string" && z.uuid().safeParse(appId).success) {
-    if (!(await deleteAppDashboardsInCloud(user.id, appId))) {
-      return fail({ code: "internal", message: "OpenUI Cloud couldn't delete the app's dashboards. Try again." });
-    }
-  }
   const result = await getAppService().remove(user.id, input);
   if (!result.ok) return result;
   revalidateShell();
@@ -238,7 +223,7 @@ export async function updateDashboardAction(input: unknown): Promise<AppResult> 
 
 const deleteDashboardSchema = z.object({ appId: z.uuid(), dashboardId: z.uuid() }).strict();
 
-/** Deletes one dashboard of an app, in OpenUI Cloud and in the sidebar. */
+/** Deletes one dashboard of an app, in OpenDashboards and in the sidebar. */
 export async function deleteDashboardAction(input: unknown): Promise<AppResult> {
   const user = await requireKnownUser();
   const parsed = deleteDashboardSchema.safeParse(input);
@@ -252,7 +237,7 @@ export async function deleteDashboardAction(input: unknown): Promise<AppResult> 
   if (!result.ok) {
     return result.reason === "not_found"
       ? fail({ code: "not_found", message: "This dashboard doesn't exist or was deleted." })
-      : fail({ code: "internal", message: "OpenUI Cloud couldn't delete the dashboard. Try again." });
+      : fail({ code: "internal", message: "OpenDashboards couldn't delete the dashboard. Try again." });
   }
   revalidateShell();
   return { ok: true, data: undefined };

@@ -4,7 +4,7 @@ import type { EnvironmentSettings } from "./settings";
 export const local: EnvironmentSettings = {
   auth: { devUser: { id: "dev-user", email: "user@example.dev" }, publicHost: null },
   // The port `next dev` actually listens on (it sets PORT), so OAuth comes back to this server.
-  appOrigin: `http://localhost:${process.env.PORT || 3100}`,
+  appOrigin: process.env.APP_ORIGIN ?? `http://localhost:${process.env.PORT || 3100}`,
   // Authorization servers can't fetch a document from localhost: register instead.
   mcpClientMetadataDocument: false,
   secrets: { allowPlaintext: true },
