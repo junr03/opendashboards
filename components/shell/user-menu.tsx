@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { LogOutIcon } from "lucide-react";
 import posthog from "posthog-js";
 import { useRef } from "react";
@@ -51,6 +52,7 @@ export function UserMenu({
             </span>
           </DropdownMenuLabel>
           <DropdownMenuSeparator />
+          <DropdownMenuItem asChild><Link href="/inference">Inference settings</Link></DropdownMenuItem>
           <DropdownMenuItem onSelect={logOut}>
             <LogOutIcon aria-hidden />
             Log out

@@ -45,6 +45,7 @@ import { dashboardPath, parseAppPath } from "@/lib/apps/paths";
 import { usePublishDashboardResponse, useSetCreatingDashboard } from "./app-workspace";
 import { localThreadStorage } from "@/lib/apps/thread-storage";
 import { cn } from "@/lib/utils";
+import { InferenceBackend } from "./inference-backend";
 import { InferencePerformancePanel } from "./inference-performance";
 import { PERFORMANCE_EVENT, type InferencePerformance } from "@/lib/inference/measurements";
 import { observeResponse } from "@/lib/inference/observe-response";
@@ -135,6 +136,7 @@ export function BuildChat({
         <div className="flex min-h-0 flex-1 flex-col [&_.openui-behind-the-scenes\_\_items]:overscroll-auto!">
           <ThreadBar />
           <ThreadMessages hasDashboards={dashboards.length > 0} />
+          <InferenceBackend />
           <Composer />
           {latestPerformance && <InferencePerformancePanel report={latestPerformance} />}
         </div>

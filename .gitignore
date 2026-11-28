@@ -48,3 +48,6 @@ next-env.d.ts
 /.backups/
 /test-results/
 /playwright-report/
+
+# ChatGPT operator credentials must stay outside source control
+/.chatgpt/

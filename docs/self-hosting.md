@@ -62,6 +62,13 @@ Standalone authentication supports one operator account, with locally signed Htt
 
 Product telemetry is disabled unless the operator provides their own PostHog host/key. Renderer observability is disabled. `THESYS_API_KEY` is not used by the application.
 
+## Alternate ChatGPT plan backend
+
+Use `LLM_BACKEND=chatgpt` with a protected writable credential directory after
+connecting your account. Ollama remains available with `LLM_BACKEND=openai-compatible`.
+See [ChatGPT inference setup](chatgpt-inference.md) for local sign-in, secure server
+import, account model discovery, Compose settings, limits and reconnection.
+
 ## Owned runtime
 
 | Operation | Implementation |
