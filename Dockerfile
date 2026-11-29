@@ -18,7 +18,7 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/next.config.ts /app/tsconfig.json ./
 COPY --from=build /app/config ./config
 COPY --from=build /app/lib ./lib
-COPY --from=build /app/scripts/db-migrate.mjs ./scripts/db-migrate.mjs
+COPY --from=build /app/scripts/db-migrate.mjs /app/scripts/chatgpt-auth.mjs ./scripts/
 COPY --from=build /app/db/migrations ./db/migrations
 USER node
 EXPOSE 3100
