@@ -142,7 +142,7 @@ export type AppDetail = {
  * Timestamps come from the database's clock, as inserts' defaults do: the one
  * clock every server shares, so "most recently updated first" holds.
  */
-export function createAppService({ db, now = () => new Date(), gate = OPEN_GATE }: { db: Database; now?: () => Date; gate?: Gate }) {
+export function createAppService({ db, gate = OPEN_GATE }: { db: Database; now?: () => Date; gate?: Gate }) {
   async function guard<T>(operation: string, fn: () => Promise<AppResult<T>>): Promise<AppResult<T>> {
     try {
       return await fn();
@@ -658,8 +658,7 @@ export function createAppService({ db, now = () => new Date(), gate = OPEN_GATE 
 
     /**
      * Deletes the app and, through the foreign keys, its dashboards, thread
-     * mappings and connection usage. Only its owner can. The caller deletes
-     * its dashboards in OpenUI Cloud first.
+     * content, versions and connection usage. Only its owner can.
      */
     remove(userId: string, input: unknown): Promise<AppResult> {
       return guard("remove", async () => {

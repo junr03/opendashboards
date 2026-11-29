@@ -7,9 +7,8 @@ import { can } from "@/lib/orgs/policy";
 import { OPEN_GATE, type Gate } from "@/lib/entitlements";
 
 /**
- * OpenDashboards' record of dashboards: which app each OpenUI Cloud artifact belongs
- * to. Cloud keeps the dashboard itself; this table gives it an app, a title
- * for the sidebar, and an access check before its data loads. A dashboard
+ * Metadata for locally stored dashboards: their app, sidebar title, and access
+ * check before content or data loads. A dashboard
  * follows its app: whoever can open the app can open it, and whoever can
  * change the app can change it. `user_id` is who created it.
  */
@@ -62,7 +61,7 @@ export function createDashboardService({ db, gate = OPEN_GATE }: { db: Database;
           )
           .returning({ position: dashboards.position });
         if (!removed) return false;
-        await tx.delete(dashboardArtifacts).where(and(eq(dashboardArtifacts.id, artifactId), eq(dashboardArtifacts.userId, userId), eq(dashboardArtifacts.appId, appId)));
+        await tx.delete(dashboardArtifacts).where(and(eq(dashboardArtifacts.id, artifactId), eq(dashboardArtifacts.appId, appId)));
         await tx
           .update(dashboards)
           .set({ position: sql`${dashboards.position} - 1` })
@@ -112,7 +111,7 @@ export function createDashboardService({ db, gate = OPEN_GATE }: { db: Database;
         .orderBy(asc(dashboards.position));
     },
 
-    /** The dashboard for an OpenUI Cloud artifact and what the caller may do in its app, if they can open it. */
+    /** The dashboard for a local artifact and what the caller may do in its app, if they can open it. */
     async findByArtifact(userId: string, artifactId: string): Promise<{ id: string; appId: string; grant: AppGrant } | null> {
       const [row] = await db
         .select({ id: dashboards.id, appId: dashboards.appId })

@@ -119,6 +119,7 @@ export function OrgSwitcher({
               Workspace settings
             </Link>
           </DropdownMenuItem>
+          <DropdownMenuItem asChild><Link href="/inference">Inference settings</Link></DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setCreating(true)}>
             <PlusIcon aria-hidden />
             Create a workspace

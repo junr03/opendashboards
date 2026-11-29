@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeftIcon, PanelRightCloseIcon, SparklesIcon, XIcon } from "lucide-react";
+import { PanelRightCloseIcon, SparklesIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
@@ -10,7 +10,7 @@ import { InlineRename } from "@/components/inline-rename";
 import { useViewOnly } from "@/components/billing/workspace-plan";
 import { OpenSidebarButton } from "@/components/shell/sidebar";
 import { Button } from "@/components/ui/button";
-import { appPath, dashboardPath, frontendTokenPath, parseAppPath } from "@/lib/apps/paths";
+import { appPath, dashboardPath, parseAppPath } from "@/lib/apps/paths";
 import { useWorkspaceId } from "@/lib/apps/use-workspace";
 import { cn } from "@/lib/utils";
 

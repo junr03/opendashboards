@@ -9,7 +9,6 @@ import { getInference, withInferenceTurn } from "@/lib/inference";
 import { track } from "@/lib/analytics";
 import { agentTools, maxRounds, model, SYSTEM_PROMPT, type TurnContext } from "@/lib/agent";
 import { createAgUiTranslator, sse } from "@/lib/agent/ag-ui";
-import { DASHBOARD_STARTED } from "@/lib/agent/events";
 import { answerStoppedCalls, chatBodySchema, VIEWING_DASHBOARD, type ChatBody } from "@/lib/agent/messages";
 import { getAppService, getThreadService } from "@/lib/apps";
 import { getDb } from "@/lib/db";
@@ -116,7 +115,6 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
           if (report) emit({ type: EventType.CUSTOM, name: PERFORMANCE_EVENT, value: report } as BaseEvent);
         };
         const translate = createAgUiTranslator(emit);
-        turn.onDashboardStarted = (started) => emit({ type: EventType.CUSTOM, name: DASHBOARD_STARTED, value: started } as BaseEvent);
         emit({ type: EventType.RUN_STARTED, threadId, runId } as BaseEvent);
 
         const runner = getInference().runAgent({

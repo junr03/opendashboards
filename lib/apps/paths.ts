@@ -11,9 +11,6 @@ export const appPath = (orgId: string, appId: string) => `/w/${orgId}/apps/${app
 
 export const dashboardPath = (orgId: string, appId: string, dashboardId: string) => `/w/${orgId}/apps/${appId}/${dashboardId}`;
 
-/** Where the browser gets its OpenUI Cloud token for one app. */
-export const frontendTokenPath = (appId: string) => `/api/apps/${encodeURIComponent(appId)}/frontend-token`;
-
 /** Which workspace, app and dashboard a pathname points at, if any. */
 export function parseAppPath(pathname: string | null): { orgId?: string; appId?: string; dashboardId?: string } {
   const workspace = pathname?.match(/^\/w\/([^/]+)/);

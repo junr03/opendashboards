@@ -63,9 +63,7 @@ export async function renameAppAction(input: unknown): Promise<AppResult> {
 const teamAccessInput = z.object({ id: z.uuid(), teamAccess: z.enum(["private", "view", "edit"]) }).strict();
 
 /**
- * Sets who else in the workspace can open an app. Before it's opened up, its
- * dashboards are shared with the app's groups in OpenUI Cloud (again if they
- * already were, which changes nothing), so everyone let in can load them.
+ * Sets who else in the workspace can open an app and its local dashboards.
  */
 export async function setAppTeamAccessAction(input: unknown): Promise<AppResult> {
   const user = await requireKnownUser();
@@ -87,9 +85,7 @@ export async function setAppTeamAccessAction(input: unknown): Promise<AppResult>
 const guestInput = z.object({ id: z.uuid(), email: z.string().max(300) }).strict();
 
 /**
- * Lets someone outside the workspace view an app, by email. Its dashboards
- * are shared with the app's groups in OpenUI Cloud first (as when it's shared
- * with the workspace), so the guest can load them.
+ * Lets someone outside the workspace view an app and its dashboards, by email.
  */
 export async function addAppGuestAction(input: unknown): Promise<AppResult> {
   const user = await requireKnownUser();
@@ -120,8 +116,7 @@ const memberInput = z.object({ id: z.uuid(), memberId: z.string().min(1).max(200
 
 /**
  * Shares an app with one teammate by name, to view or to edit, or changes
- * what they have. Its dashboards are shared with the app's groups in OpenUI
- * Cloud first (as when it's shared with the workspace), so they can load them.
+ * what they have. Local dashboard access follows the app's access rules.
  */
 export async function shareAppWithMemberAction(input: unknown): Promise<AppResult> {
   const user = await requireKnownUser();

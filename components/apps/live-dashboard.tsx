@@ -1,33 +1,42 @@
 "use client";
 
-import { Renderer, useRendererQuery } from "@openuidev/react-lang";
+import { LiveArtifactRenderer } from "@openuidev/react-ui/cloud";
 import { parseMessage } from "@openuidev/lang-core";
 import { library } from "@openuidev/dashboard-library";
-import { LoaderCircleIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { describeSource } from "@/lib/dashboards/describe-source";
 import { SIGN_IN_LOST_HEADER } from "@/lib/dashboards/sign-in-lost";
 import { useDashboardResponse } from "./app-workspace";
 import { DashboardTitle } from "./dashboard-title";
 
 type Program = { id: string; version: number; program: string };
+type Dashboard = { id: string; artifactId: string; title: string; description: string | null };
 
-export function LiveDashboard({ appId, dashboard }: {
-  appId: string; dashboard: { id: string; artifactId: string; title: string; description: string | null };
+/** The local artifact uses upstream's dashboard chrome and Sources controls. */
+export function LiveDashboard({ appId, dashboard, readOnly = false }: {
+  appId: string; dashboard: Dashboard; readOnly?: boolean;
 }) {
   const response = useDashboardResponse(dashboard.artifactId);
-  return <DashboardView id={dashboard.artifactId} response={response}>
-    <DashboardTitle appId={appId} dashboard={dashboard} />
+  return <DashboardView id={dashboard.artifactId} response={response} sources={!readOnly}>
+    <DashboardTitle appId={appId} dashboard={dashboard} readOnly={readOnly}
+      actions={readOnly ? undefined : <LiveArtifactRenderer.ProvenanceToggle />} />
   </DashboardView>;
 }
 
-export function NewDashboard({ response }: { response?: string }) {
-  return <DashboardView response={response} />;
+export function NewDashboard({ appId, dashboard, response }: {
+  appId: string; dashboard?: Omit<Dashboard, "artifactId">; response?: string;
+}) {
+  return <DashboardView response={response} heading={!dashboard} sources>
+    {dashboard && <DashboardTitle appId={appId} dashboard={dashboard} actions={<LiveArtifactRenderer.ProvenanceToggle />} />}
+  </DashboardView>;
 }
 
-/** Fetches owned content locally. Rendering and reactive Query calls use only open-source libraries. */
-function DashboardView({ id, response, children }: { id?: string; response?: string; children?: React.ReactNode }) {
+/** Load content locally; content mode disables the renderer's Cloud storage calls. */
+function DashboardView({ id, response, heading = false, sources = false, children }: {
+  id?: string; response?: string; heading?: boolean; sources?: boolean; children?: React.ReactNode;
+}) {
   const responseId = response ? parseMessage(response).attributes.artifact_id : undefined;
   const artifactId = id ?? (typeof responseId === "string" ? responseId : undefined);
   const [program, setProgram] = useState<Program | null>(null);
@@ -52,52 +61,42 @@ function DashboardView({ id, response, children }: { id?: string; response?: str
     return () => { active = false; controller.abort(); };
   }, [artifactId, response, retry]);
 
-  const toolProvider = useMemo(() => ({
-    async callTool({ name, arguments: args }: { name: string; arguments?: Record<string, unknown> }) {
-      if (!program) throw new Error("Dashboard is loading");
-      const result = await fetch("/api/interpreter", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: program.id, version: String(program.version), name, arguments: args ?? {} }),
-      });
-      if (result.headers.get(SIGN_IN_LOST_HEADER)) refreshOnce();
-      const body = await result.json().catch(() => null) as { result?: unknown; error?: { message?: string } | string } | null;
-      if (!result.ok || body?.error) {
-        throw new Error(typeof body?.error === "string" ? body.error : body?.error?.message ?? `Query failed (${result.status})`);
-      }
-      return { content: [{ type: "text", text: JSON.stringify(body?.result ?? null) }], structuredContent: body?.result };
-    },
-  }), [program, refreshOnce]);
+  const interpreter = useCallback(async (request: { name: string; arguments?: unknown }) => {
+    if (!program || program.id !== artifactId) throw new Error("Dashboard is loading");
+    const result = await fetch("/api/interpreter", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...request, id: program.id, version: String(program.version) }),
+    });
+    if (result.headers.get(SIGN_IN_LOST_HEADER)) refreshOnce();
+    const body = await result.json().catch(() => null) as { result?: unknown; error?: { message?: string; code?: string } | string } | null;
+    if (!result.ok || body?.error) {
+      const message = typeof body?.error === "string" ? body.error : body?.error?.message ?? `Query failed (${result.status})`;
+      const code = typeof body?.error === "object" ? body.error.code : undefined;
+      throw Object.assign(new Error(message), { code });
+    }
+    return body?.result;
+  }, [program, artifactId, refreshOnce]);
 
-  return <div className="relative flex min-h-0 flex-1 flex-col">
-    <div className="min-h-0 flex-1 overflow-y-auto bg-white">
-      {children}
-      {error ? <div role="alert" className="m-6 rounded-lg border border-red-200 p-4 text-sm text-red-700">
-        <p>{error}</p><button className="mt-2 underline" onClick={() => { setError(null); setRetry((n) => n + 1); }}>Retry</button>
-      </div> : program && program.id === artifactId ? <Renderer
-        key={`${program.id}:${program.version}`} response={program.program} library={library}
-        toolProvider={toolProvider} publishObservability={false}
-        onError={(errors) => { if (errors.some((error) => error.source === "query")) refreshOnce(); }}
-      >
-        <Renderer.Content />
-        <QueryStatus />
-      </Renderer> : <div role="status" className="flex items-center justify-center gap-2 p-12 text-sm text-muted-foreground">
-        <LoaderCircleIcon className="size-4 animate-spin" aria-hidden />Building your dashboard…
-      </div>}
-    </div>
+  return <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-white">
+    <LiveArtifactRenderer
+      key={program && program.id === artifactId ? `${program.id}:${program.version}` : "pending"}
+      id={program && program.id === artifactId ? program.id : undefined}
+      content={program && program.id === artifactId ? program.program : undefined}
+      preview={false} className="flex-1" library={library} interpreter={interpreter}
+      enableProvenance={sources} publishObservability={false}
+      onError={(errors) => { if (errors.some((error) => error.source === "query")) refreshOnce(); }}
+    >
+      <LiveArtifactRenderer.Chrome>
+        {children}
+        <LiveArtifactRenderer.Content className="h-full">
+          {error ? <div role="alert" className="m-6 rounded-lg border border-red-200 p-4 text-sm text-red-700">
+            <p>{error}</p><button className="mt-2 underline" onClick={() => { setError(null); setRetry((n) => n + 1); }}>Retry</button>
+          </div> : <LiveArtifactRenderer.Pending heading={heading} />}
+          <LiveArtifactRenderer.Loading />
+          <LiveArtifactRenderer.Error />
+          {sources && <LiveArtifactRenderer.Provenance describeSource={describeSource} />}
+        </LiveArtifactRenderer.Content>
+      </LiveArtifactRenderer.Chrome>
+    </LiveArtifactRenderer>
   </div>;
-}
-
-function QueryStatus() {
-  const { isLoading, errors, retry } = useRendererQuery();
-  return <>
-    {isLoading && <div role="status" className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center">
-      <span className="flex items-center gap-2 rounded-full border bg-background px-3 py-2 text-xs shadow-sm">
-        <LoaderCircleIcon className="size-3.5 animate-spin" aria-hidden />Loading data…
-      </span>
-    </div>}
-    {errors.length > 0 && <div role="alert" className="m-4 rounded-lg border border-red-200 p-3 text-sm text-red-700">
-      {errors.map((error, index) => <p key={index}>{error.message}</p>)}
-      <button className="mt-2 underline" onClick={retry}>Retry queries</button>
-    </div>}
-  </>;
 }

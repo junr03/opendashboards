@@ -1,5 +1,20 @@
 # Independent runtime verification
 
+## Upstream integration verification, 2026-11-29
+
+Rebased the fork's main through `46bed86` onto `thesysdev/opendashboards` main at `3336824`.
+
+- TypeScript (`tsc --noEmit`), ESLint (`eslint .`), and the production Next.js build passed.
+- Regression suite: 48 files passed; 789 tests passed, 23 optional-service tests skipped.
+- `drizzle-kit check` passed, and `drizzle-kit generate` reported no schema changes against the combined snapshots.
+- A database upgrade test applies the original six fork migrations, inserts an existing app, dashboard version and conversation, then applies the workspace and billing migrations twice. It verifies preserved migration hashes and stored content, workspace backfill, and idempotent startup.
+- Local artifact tests cover shared editor, viewer and guest access, edit and delete permissions, revocation, and private per-member chat history.
+- The production Chromium smoke flow passed standalone login, model selection, dashboard creation/edit/reload, reactive filters without additional inference, performance reporting, local history, and zero external browser requests.
+
+The upgrade checks use temporary local test data. No deployed database was migrated. Stripe billing and real model-provider access were not exercised in this integration pass.
+
+## Original independent runtime verification
+
 Verified 2026-11-27 on branch `feat/self-hosted-runtime`.
 
 - TypeScript: `tsc --noEmit` passed.

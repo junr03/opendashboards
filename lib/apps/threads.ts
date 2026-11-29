@@ -17,11 +17,9 @@ export type AppThread = { id: string; title: string; createdAt: string };
 const PAGE_SIZE = 30;
 
 /**
- * Which app each chat thread belongs to. Threads live in OpenUI Cloud, which
- * has no notion of apps; this mapping is what scopes a thread list to one
- * app. Threads are each member's own: sharing an app never shares its chats.
- * Listing and registering check the caller can build in the app, and a thread
- * belongs to exactly one app and one user.
+ * Conversations and provider-format turns stored in Postgres. Each thread
+ * belongs to one app and one member: sharing an app never shares its chats.
+ * Reading and appending turns require current build access to the app.
  */
 export function createThreadService({ db, now = () => new Date() }: { db: Database; now?: () => Date }) {
   /** Chat belongs to building: the policy's thread.view and thread.create. */
@@ -57,15 +55,16 @@ export function createThreadService({ db, now = () => new Date() }: { db: Databa
     },
 
     async messages(userId: string, appId: string, threadId: string): Promise<ChatCompletionMessageParam[] | null> {
+      if (!(await this.belongsTo(userId, appId, threadId))) return null;
       const rows = await db.select({ messages: chatTurns.messages }).from(chatTurns)
         .innerJoin(appThreads, eq(appThreads.threadId, chatTurns.threadId))
         .where(scope(userId, appId, threadId)).orderBy(asc(chatTurns.sequence));
-      if (!rows.length && !(await this.belongsTo(userId, appId, threadId))) return null;
       return rows.flatMap((row) => row.messages);
     },
 
     /** Retrying a turn id is idempotent. Ownership is rechecked inside the transaction. */
     async append(userId: string, appId: string, threadId: string, runId: string, messages: ChatCompletionMessageParam[]): Promise<void> {
+      if (!(await chat(userId, appId, "create")).allowed) throw new Error("Thread not found");
       await db.transaction(async (tx) => {
         const [thread] = await tx.select().from(appThreads).where(scope(userId, appId, threadId)).for("update");
         if (!thread) throw new Error("Thread not found");
@@ -189,6 +188,7 @@ export function createThreadService({ db, now = () => new Date() }: { db: Databa
       if (!appIdSchema.safeParse(appId).success || !threadIdSchema.safeParse(threadId).success) {
         return false;
       }
+      if (!(await chat(userId, appId, "view")).allowed) return false;
       const [row] = await db
         .select({ id: appThreads.threadId })
         .from(appThreads)

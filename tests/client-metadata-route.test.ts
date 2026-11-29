@@ -6,7 +6,7 @@ import { GET } from "@/app/oauth/client-metadata.json/route";
 const flag = vi.hoisted(() => ({ on: false }));
 vi.mock("@/config", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/config")>();
-  return { ...actual, config: () => ({ env: "prod", ...actual.settingsFor("prod"), mcpClientMetadataDocument: flag.on }) };
+  return { ...actual, config: () => ({ env: "prod", ...actual.settingsFor("prod"), mcpClientMetadataDocument: flag.on, appOrigin: "https://deployment.example" }) };
 });
 
 describe("GET /oauth/client-metadata.json", () => {
@@ -20,8 +20,8 @@ describe("GET /oauth/client-metadata.json", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600");
     expect(await response.json()).toMatchObject({
-      client_id: "https://opendashboards.com/oauth/client-metadata.json",
-      redirect_uris: ["https://opendashboards.com/api/mcp/oauth/callback"],
+      client_id: "https://deployment.example/oauth/client-metadata.json",
+      redirect_uris: ["https://deployment.example/api/mcp/oauth/callback"],
       token_endpoint_auth_method: "none",
     });
   });

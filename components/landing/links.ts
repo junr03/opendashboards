@@ -2,6 +2,7 @@
 export const LINKS = {
   github: "https://github.com/junr03/opendashboards",
   app: "/apps",
+  docs: "https://github.com/junr03/opendashboards/blob/main/docs/self-hosting.md",
   /* The Billing section of the workspace you were last in: where paid plans are bought. */
   billing: "/billing",
   dashboards: "https://www.openui.com/dashboards",
