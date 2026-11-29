@@ -62,6 +62,8 @@ export type CommonSettings = {
     /** The model that runs the Build agent and builds dashboards. */
     model: string;
     dashboardModel: string;
+    /** JSON allowlist of additional picker choices, configured by the operator. */
+    modelsJson: string;
     timeoutMs: number;
     /** Model rounds per Build turn, tool calls included. */
     maxAgentRounds: number;

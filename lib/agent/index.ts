@@ -3,6 +3,7 @@ import "server-only";
 import type { InferenceTool } from "@/lib/inference/contracts";
 import { z } from "zod";
 
+import { currentInferenceModel } from "@/lib/inference/selection";
 import { config } from "@/config";
 import {
   artifactOf,
@@ -26,7 +27,7 @@ import { ToolError, toolsFor, type ToolContext } from "@/lib/tools";
 export const maxRounds = () => config().inference.maxAgentRounds;
 
 /** The model that runs the Build agent. */
-export const model = () => config().inference.model;
+export const model = () => currentInferenceModel().model;
 
 export const SYSTEM_PROMPT = `You are OpenDashboards' dashboard builder. The user is building an app: a set of live dashboards over their own data.
 

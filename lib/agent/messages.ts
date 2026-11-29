@@ -52,6 +52,7 @@ const contextEntry = z.object({ description: z.string().max(200), value: z.strin
 export const chatBodySchema = z
   .object({
     threadId: threadIdSchema,
+    modelId: z.string().min(1).max(80).optional(),
     runId: z.string().min(1).max(128).optional(),
     context: z.array(contextEntry).max(10).optional(),
     messages: z
@@ -66,6 +67,7 @@ export const chatBodySchema = z
 
 export type ChatBody = {
   threadId: string;
+  modelId?: string;
   messages: ChatCompletionMessageParam[];
   context?: { description: string; value: string }[];
 };
