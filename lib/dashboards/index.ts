@@ -1,7 +1,7 @@
 import "server-only";
 
 import { buildMessage, parseMessage } from "@openuidev/lang-core";
-import { config } from "@/config";
+import { currentInferenceModel } from "@/lib/inference/selection";
 import { getDb } from "@/lib/db";
 import { getGate } from "@/lib/plans";
 import { getInference } from "@/lib/inference";
@@ -30,7 +30,7 @@ function responseFor(artifact: Artifact, title?: string): string {
 export function getDashboards() {
   const tools = toolsFor("dashboard");
   const generate = (prompt: string, signal: AbortSignal, previous?: import("./artifacts").DashboardDocument) =>
-    createDashboardGenerator({ client: getInference(), model: config().inference.dashboardModel, tools })(prompt, signal, previous);
+    createDashboardGenerator({ client: getInference(), model: currentInferenceModel().dashboardModel, tools })(prompt, signal, previous);
   const store = getArtifacts();
   return {
     async create({ title, prompt }: { title: string; prompt: string }, context: ToolContext, { signal }: { signal: AbortSignal }) {

@@ -104,6 +104,7 @@ export function BuildChat({
     };
   }, [appId]);
   const [latestPerformance, setLatestPerformance] = useState<(InferencePerformance & { browser_ms: number; thread_id: string }) | null>(null);
+  const selectedModel = useRef<{ appId: string; id: string } | undefined>(undefined);
   // The dashboard on screen: the one in the URL, or the app's first on its home.
   const pathname = usePathname();
   const { dashboardId } = parseAppPath(pathname);
@@ -125,11 +126,18 @@ export function BuildChat({
       send: async ({ threadId, messages, signal }) => {
         const started = performance.now();
         setLatestPerformance(null);
+        // Read the saved choice before catalog/status loading completes. In
+        // particular, never send a local-model user's prompt to a hosted default.
+        let modelId = selectedModel.current?.appId === appId ? selectedModel.current.id : undefined;
+        if (modelId === undefined) {
+          try { modelId = localStorage.getItem(`inference-model:${appId}`) ?? undefined; } catch {}
+        }
         const response = await fetch(`/api/apps/${encodeURIComponent(appId)}/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             threadId,
+            modelId,
             runId: crypto.randomUUID(),
             tools: [],
             context: viewing.current ? [{ description: VIEWING_DASHBOARD, value: viewing.current }] : [],
@@ -160,7 +168,7 @@ export function BuildChat({
         <div className="flex min-h-0 flex-1 flex-col [&_.openui-behind-the-scenes\_\_items]:overscroll-auto!">
           <ThreadBar />
           <ThreadMessages hasDashboards={dashboards.length > 0} />
-          <InferenceBackend />
+          <InferenceBackend key={appId} appId={appId} onModelChange={id => { selectedModel.current = { appId, id }; }} />
           {viewOnly ? <BuildingPaused /> : <Composer />}
           {latestPerformance && <InferencePerformancePanel report={latestPerformance} />}
         </div>

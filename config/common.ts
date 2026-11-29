@@ -9,6 +9,7 @@ export const common: CommonSettings = {
     baseUrl: process.env.LLM_BASE_URL ?? "http://127.0.0.1:11434/v1",
     model: process.env.LLM_MODEL ?? "qwen3:32b",
     dashboardModel: process.env.LLM_DASHBOARD_MODEL ?? process.env.LLM_MODEL ?? "qwen3:32b",
+    modelsJson: process.env.LLM_MODELS ?? "",
     timeoutMs: 300_000,
     maxAgentRounds: 24,
     performanceMetrics: process.env.LLM_PERFORMANCE_METRICS === "true",

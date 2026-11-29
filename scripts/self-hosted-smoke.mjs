@@ -26,6 +26,7 @@ let browser;
 let containerName;
 const network = [];
 let requests = 0;
+const modelCalls = [];
 let latestArtifact;
 let chatGPTFixture;
 const revised = (program) => program.replace('"Owned revenue"', '"Owned revenue revised"');
@@ -39,6 +40,7 @@ const model = createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   const input = JSON.parse(body);
   requests++;
+  modelCalls.push({ path: request.url, model: input.model });
   if (request.url === "/v1/responses") {
     const chat = input.input.some(item => item.type === "additional_tools");
     const last = input.input.at(-1);
@@ -107,6 +109,7 @@ try {
   const development = process.env.SMOKE_DEV === "1";
   const runtimeEnv = { ...process.env, NODE_ENV: development ? "development" : "production", PORT: String(port), APP_ORIGIN: origin,
     DATABASE_URL: databaseUrl, DATABASE_URL_UNPOOLED: databaseUrl, LLM_BASE_URL: `http://127.0.0.1:${modelPort}/v1`, LLM_MODEL: "fixture-model", LLM_DASHBOARD_MODEL: "fixture-model", LLM_PERFORMANCE_METRICS: "true",
+    LLM_MODELS: JSON.stringify([{ id: "alternate", label: "Alternate fixture", backend: "openai-compatible", model: "alternate-model" }]),
     AUTH_PASSWORD: password, AUTH_SECRET: randomUUID(), AUTH_USER_ID: userId, AUTH_USER_EMAIL: "smoke@localhost", ENCRYPTION_KEY: "ab".repeat(32),
     SUPABASE_URL: "", ENABLE_DEMO_DATA: "", POSTHOG_KEY: "", NEXT_PUBLIC_POSTHOG_KEY: "", NEXT_TELEMETRY_DISABLED: "1",
   };
@@ -140,6 +143,13 @@ try {
   if (!ready) throw new Error(`App server did not start:\n${serverLog}`);
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  if (process.env.SMOKE_BACKEND !== "chatgpt") {
+    await page.addInitScript(({ appId }) => localStorage.setItem(`inference-model:${appId}`, "alternate"), { appId });
+    await page.route("**/api/inference", async route => {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      await route.continue();
+    });
+  }
   const external = [];
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -163,6 +173,9 @@ try {
     await expect(page.getByText("Using ChatGPT plan", { exact: true })).toBeVisible();
     expect((await page.request.get(`${origin}/api/inference`)).status()).toBe(200);
   }
+  if (process.env.SMOKE_BACKEND !== "chatgpt") {
+    expect(modelCalls.slice(0, 3).map(call => call.model)).toEqual(["alternate-model", "alternate-model", "alternate-model"]);
+  }
   const afterCreate = requests;
   await page.getByRole("radio", { name: "7 days", exact: true }).click();
   await expect(page.getByText("70", { exact: true })).toBeVisible();
@@ -170,9 +183,19 @@ try {
   if (!(await page.getByRole("textbox", { name: "Message OpenDashboards" }).isVisible())) {
     await page.getByRole("button", { name: "Build", exact: true }).click();
   }
+  const picker = page.getByRole("combobox", { name: "Inference model" });
+  await expect(picker).toBeVisible();
+  await picker.selectOption("alternate");
+  const callsBeforeSwitch = modelCalls.length;
+  const invalid = await page.request.post(`${origin}/api/apps/${appId}/chat`, { headers: { Origin: origin }, data: {
+    threadId: "thread_fixture", modelId: "unconfigured-model", messages: [{ role: "user", content: "Hi" }],
+  } });
+  expect(invalid.status()).toBe(400);
+  expect(modelCalls.length).toBe(callsBeforeSwitch);
   await page.getByRole("textbox", { name: "Message OpenDashboards" }).fill("Revise the section title");
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("Owned revenue revised", { exact: true })).toBeVisible({ timeout: 90_000 });
+  expect(modelCalls.slice(callsBeforeSwitch)).toEqual(Array.from({ length: 3 }, () => ({ path: "/v1/chat/completions", model: "alternate-model" })));
   const performance = page.getByText(/Performance · .*3 model requests/);
   await expect(performance).toBeVisible({ timeout: 15000 });
   await performance.click();
@@ -188,6 +211,7 @@ try {
     await page.getByRole("button", { name: "Build", exact: true }).click();
   }
   await expect(page.getByText("Revise the section title", { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Inference model" })).toHaveValue("alternate");
   expect(pageErrors).toEqual([]);
   expect(external).toEqual([]);
   const stored = await db.query("SELECT count(*) AS count FROM chat_turns t JOIN app_threads a USING(thread_id) WHERE a.app_id=$1", [appId]);
