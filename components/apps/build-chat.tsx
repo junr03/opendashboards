@@ -50,6 +50,9 @@ import { useWorkspaceId } from "@/lib/apps/use-workspace";
 import { usePublishDashboardResponse, useSetBuildRunning, useSetCreatingDashboard } from "./app-workspace";
 import { localThreadStorage } from "@/lib/apps/thread-storage";
 import { cn } from "@/lib/utils";
+import { InferencePerformancePanel } from "./inference-performance";
+import { PERFORMANCE_EVENT, type InferencePerformance } from "@/lib/inference/measurements";
+import { observeResponse } from "@/lib/inference/observe-response";
 
 type Dashboard = { id: string; artifactId: string };
 
@@ -99,6 +102,7 @@ export function BuildChat({
       },
     };
   }, [appId]);
+  const [latestPerformance, setLatestPerformance] = useState<(InferencePerformance & { browser_ms: number; thread_id: string }) | null>(null);
   // The dashboard on screen: the one in the URL, or the app's first on its home.
   const pathname = usePathname();
   const { dashboardId } = parseAppPath(pathname);
@@ -117,8 +121,10 @@ export function BuildChat({
   const llm = useMemo<ChatLLM>(
     () => ({
       streamProtocol: withDashboardEvents(agUIAdapter(), startedListeners),
-      send: ({ threadId, messages, signal }) =>
-        fetch(`/api/apps/${encodeURIComponent(appId)}/chat`, {
+      send: async ({ threadId, messages, signal }) => {
+        const started = performance.now();
+        setLatestPerformance(null);
+        const response = await fetch(`/api/apps/${encodeURIComponent(appId)}/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -129,7 +135,14 @@ export function BuildChat({
             messages: openAIMessageFormat.toApi(messages),
           }),
           signal,
-        }),
+        });
+        return observeResponse(response, value => {
+          const event = value as { type?: string; name?: string; value?: InferencePerformance };
+          if (event.type === "CUSTOM" && event.name === PERFORMANCE_EVENT && event.value) {
+            setLatestPerformance({ ...event.value, browser_ms: performance.now() - started, thread_id: threadId });
+          }
+        }, () => {}, signal);
+      },
     }),
     [appId, startedListeners],
   );
@@ -147,6 +160,7 @@ export function BuildChat({
           <ThreadBar />
           <ThreadMessages hasDashboards={dashboards.length > 0} />
           {viewOnly ? <BuildingPaused /> : <Composer />}
+          {latestPerformance && <InferencePerformancePanel report={latestPerformance} />}
         </div>
         <TurnEffects
           appId={appId}
