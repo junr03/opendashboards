@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { RunnableToolFunctionWithContext } from "openai/lib/RunnableFunction";
+import type { InferenceTool } from "@/lib/inference/contracts";
 import { z } from "zod";
 
 import { config } from "@/config";
@@ -22,8 +22,6 @@ import { ToolError, toolsFor, type ToolContext } from "@/lib/tools";
  * dashboards in OpenDashboards. The chat itself is Markdown.
  */
 
-
-
 /** Model rounds per turn, tool calls included. */
 export const maxRounds = () => config().inference.maxAgentRounds;
 
@@ -39,7 +37,7 @@ export const SYSTEM_PROMPT = `You are OpenDashboards' dashboard builder. The use
 /** What one turn did, for the route to act on afterwards. */
 export type TurnContext = ToolContext & { signal: AbortSignal; dashboards: string[] };
 
-type AgentTool = RunnableToolFunctionWithContext<TurnContext>;
+type AgentTool = InferenceTool<TurnContext>;
 
 /**
  * Every tool the agent may call this turn. A failure goes back to the model
@@ -61,22 +59,16 @@ function define(
   run: (args: unknown, turn: TurnContext) => Promise<unknown>,
 ): AgentTool {
   return {
-    type: "function",
-    function: {
-      name,
-      description,
-      parameters,
-      parse: (input: string) => JSON.parse(input || "{}") as unknown,
-      async function(args: unknown, _runner: unknown, turn: TurnContext) {
-        try {
-          return await run(args, turn);
-        } catch (error) {
-          if (turn.signal.aborted) throw error;
-          if (error instanceof ToolError) return { error: { code: error.code, message: error.message } };
-          logError(`agent.${name}`, error);
-          return { error: { code: "internal", message: "The tool failed unexpectedly." } };
-        }
-      },
+    name, description, parameters,
+    async execute(args, turn) {
+      try {
+        return await run(args, turn);
+      } catch (error) {
+        if (turn.signal.aborted) throw error;
+        if (error instanceof ToolError) return { error: { code: error.code, message: error.message } };
+        logError(`agent.${name}`, error);
+        return { error: { code: "internal", message: "The tool failed unexpectedly." } };
+      }
     },
   };
 }

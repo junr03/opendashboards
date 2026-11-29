@@ -42,26 +42,31 @@ export function withInferencePhase<T>(phase: InferenceCall["phase"], fn: () => T
   return current ? context.run({ ...current, phase }, fn) : fn();
 }
 
-/** Times each actual HTTP attempt, including retries made inside the SDK. */
-export function measuredInferenceFetch(baseFetch: typeof globalThis.fetch = globalThis.fetch): typeof globalThis.fetch {
-  return async (input, init) => {
-    const owner = context.getStore();
-    const started = performance.now();
-    let metadata: ObjectValue = {};
-    try { if (typeof init?.body === "string") metadata = object(JSON.parse(init.body)); } catch { /* Let the provider validate the body. */ }
-    const model = typeof metadata.model === "string" && /^[a-zA-Z0-9._/:@+-]{1,160}$/.test(metadata.model) ? metadata.model : "unknown";
-    const streaming = metadata.stream === true;
-    let first: number | null = null;
-    let output: number | null = null;
-    let usage: ObjectValue = {};
-    let status: number | null = null;
-    let terminal = false;
-    let recorded = false;
-    const record = (outcome: InferenceCall["outcome"]) => {
+/** One normalized observation, shared by HTTP and native-runtime adapters. */
+export function startInferenceCall(modelName: string, streaming: boolean, started = performance.now()) {
+  const owner = context.getStore();
+  const model = /^[a-zA-Z0-9._/:@+-]{1,160}$/.test(modelName) ? modelName : "unknown";
+  let first: number | null = null, output: number | null = null;
+  let usage: ObjectValue = {}, recorded = false;
+  return {
+    observe(raw: unknown) {
+      const chunk = object(raw);
+      if (chunk.usage) usage = object(chunk.usage);
+      for (const value of Array.isArray(chunk.choices) ? chunk.choices : []) {
+        const delta = object(object(value).delta);
+        const text = typeof delta.content === "string" && delta.content.length > 0;
+        const tools = Array.isArray(delta.tool_calls) && delta.tool_calls.some(call => {
+          const fn = object(object(call).function); return !!fn.name || !!fn.arguments;
+        });
+        const thinking = [delta.reasoning, delta.reasoning_content].some(value => typeof value === "string" && value.length > 0);
+        if (streaming && first === null && (text || tools || thinking)) first = performance.now();
+        if (streaming && output === null && (text || tools)) output = performance.now();
+      }
+    },
+    finish(outcome: InferenceCall["outcome"], status: number | null = null) {
       if (recorded) return;
       recorded = true;
-      const ended = performance.now();
-      const duration = ended - started;
+      const ended = performance.now(), duration = ended - started;
       const tokens = number(usage.completion_tokens);
       const call: InferenceCall = {
         id: crypto.randomUUID(), phase: owner?.phase ?? "chat", model, streaming, outcome, status,
@@ -72,35 +77,35 @@ export function measuredInferenceFetch(baseFetch: typeof globalThis.fetch = glob
       };
       owner?.timings.push({ call, start: started, end: ended });
       console.info(JSON.stringify({ event: "inference_call", schema: 1, at: new Date().toISOString(), trace_id: owner?.trace ?? null, ...call }));
-    };
+    },
+  };
+}
+
+/** Times each actual HTTP attempt, including retries made inside the SDK. */
+export function measuredInferenceFetch(baseFetch: typeof globalThis.fetch = globalThis.fetch): typeof globalThis.fetch {
+  return async (input, init) => {
+    const owner = context.getStore();
+    const started = performance.now();
+    let metadata: ObjectValue = {};
+    try { if (typeof init?.body === "string") metadata = object(JSON.parse(init.body)); } catch { /* Let the provider validate the body. */ }
+    const streaming = metadata.stream === true;
+    const call = startInferenceCall(typeof metadata.model === "string" ? metadata.model : "unknown", streaming, started);
+    let status: number | null = null, terminal = false;
     try {
       const response = await baseFetch(input, init);
       status = response.status;
       return observeResponse(response, raw => {
-        const chunk = object(raw);
-        if (chunk.usage) usage = object(chunk.usage);
-        const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
-        for (const choice of choices) {
-          const item = object(choice);
-          if (item.finish_reason) terminal = true;
-          const delta = object(item.delta);
-          const text = typeof delta.content === "string" && delta.content.length > 0;
-          const tools = Array.isArray(delta.tool_calls) && delta.tool_calls.some(rawCall => {
-            const fn = object(object(rawCall).function);
-            return !!fn.name || !!fn.arguments;
-          });
-          const thinking = [delta.reasoning, delta.reasoning_content].some(value => typeof value === "string" && value.length > 0);
-          if (streaming && first === null && (text || tools || thinking)) first = performance.now();
-          if (streaming && output === null && (text || tools)) output = performance.now();
-        }
+        call.observe(raw);
+        const choices = object(raw).choices;
+        if (Array.isArray(choices) && choices.some(choice => object(choice).finish_reason)) terminal = true;
       }, end => {
         const outcome = !response.ok || end === "completed" && streaming && !terminal ? "failed"
           : end === "cancelled" && terminal ? "completed"
           : end === "cancelled" && owner?.signal && !owner.signal.aborted ? "failed" : end;
-        record(outcome);
+        call.finish(outcome, status);
       }, init?.signal);
     } catch (error) {
-      record(owner?.signal ? owner.signal.aborted ? "cancelled" : "failed" : init?.signal?.aborted ? "cancelled" : "failed");
+      call.finish(owner?.signal ? owner.signal.aborted ? "cancelled" : "failed" : init?.signal?.aborted ? "cancelled" : "failed", status);
       throw error;
     }
   };
