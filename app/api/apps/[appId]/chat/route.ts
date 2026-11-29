@@ -4,6 +4,7 @@ import { APIError } from "openai";
 import { InferenceError } from "@/lib/inference/errors";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 
+import { resolveInferenceModel, withInferenceModel, currentInferenceModel } from "@/lib/inference/selection";
 import { getInference, withInferenceTurn } from "@/lib/inference";
 import { track } from "@/lib/analytics";
 import { agentTools, maxRounds, model, SYSTEM_PROMPT, type TurnContext } from "@/lib/agent";
@@ -35,6 +36,8 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
   addLogContext({ app: appId });
   const parsed = chatBodySchema.safeParse(await readJson(request, { maxBytes: MAX_BODY_BYTES }));
   if (!parsed.success) throw new HttpError(400, parsed.error.issues[0]?.message ?? "Invalid chat request");
+  const selectedModel = resolveInferenceModel(parsed.data.modelId);
+  if (!selectedModel) throw new HttpError(400, "This model is no longer configured. Choose an available model in the Build panel.");
   const { threadId, messages, context } = parsed.data as ChatBody;
   const runId = typeof parsed.data.runId === "string" ? parsed.data.runId : crypto.randomUUID();
   addLogContext({ thread: threadId, run: runId });
@@ -82,7 +85,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 
   const body = new ReadableStream({
     async start(controller) {
-      return profiling.run(() => withInferenceTurn(async () => {
+      return withInferenceModel(selectedModel, () => profiling.run(() => withInferenceTurn(async () => {
         const emit = (event: BaseEvent) => controller.enqueue(encoder.encode(sse(event)));
         const emitPerformance = (outcome: "completed" | "failed") => {
           const report = profiling.finish(outcome);
@@ -148,7 +151,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
         emitPerformance("completed");
         emit({ type: EventType.RUN_FINISHED, threadId, runId } as BaseEvent);
         controller.close();
-      }));
+      })));
     },
   });
 
@@ -161,9 +164,9 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 function turnFailure(error: unknown): { cause: string; message: string } {
   if (error instanceof InferenceError) return { cause: error.status === 401 ? "key_refused" : error.status === 429 ? "rate_limited" : "upstream_error", message: error.message };
   if (error instanceof APIError) {
-    if (config().inference.backend === "chatgpt") {
+    if (currentInferenceModel().backend === "chatgpt") {
       const code = error.code ?? "";
-      if (code === "subscription_sharing_usage_limit_exceeded") return { cause: "rate_limited", message: "ChatGPT plan usage limit reached. Open Inference settings → Manage usage to review your app and plan limits, or select Ollama in deployment settings." };
+      if (code === "subscription_sharing_usage_limit_exceeded") return { cause: "rate_limited", message: "ChatGPT plan usage limit reached. Open Inference settings → Manage usage to review your app and plan limits, or choose another model in the Build panel." };
       if (code === "subscription_sharing_user_not_eligible") return { cause: "key_refused", message: "ChatGPT plan usage is unavailable for this account or workspace. Select another authorized account or Ollama." };
       if (error.status === 401 || ["chatgpt_sign_in_required", "consent_required", "identity_mismatch"].includes(code)) return { cause: "key_refused", message: "ChatGPT needs sign-in or plan permission. Open Inference settings for reconnection instructions." };
       if (error.status === 403) return { cause: "key_refused", message: "ChatGPT refused this request because of account, workspace or access restrictions. Review Inference settings." };

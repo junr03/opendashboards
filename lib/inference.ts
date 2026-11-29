@@ -7,6 +7,7 @@ export { withInferenceTurn } from "./inference/chatgpt/transport";
 import { measuredInferenceFetch } from "./inference/performance";
 import { openAIBackend } from "./inference/openai";
 import { createClaudeBackend } from "./inference/claude/backend";
+import { currentInferenceModel } from "./inference/selection";
 import type { InferenceBackend } from "./inference/contracts";
 
 /** All model calls go directly to the operator's endpoint. */
@@ -19,11 +20,14 @@ export function createInferenceClient({ baseUrl, apiKey, timeoutMs = 300_000, pe
   });
 }
 
-let client: InferenceBackend | undefined;
+const clients = new Map<string, InferenceBackend>();
 export function getInference(): InferenceBackend {
   const settings = config().inference;
-  client ??= settings.backend === "claude-code"
+  const backend = currentInferenceModel().backend;
+  let client = clients.get(backend);
+  client ??= backend === "claude-code"
     ? createClaudeBackend({ directory: settings.claudeConfigDir, timeoutMs: settings.timeoutMs, performanceMetrics: settings.performanceMetrics })
-    : openAIBackend(createInferenceClient({ baseUrl: settings.baseUrl, apiKey: secrets.llmApiKey(), timeoutMs: settings.timeoutMs, performanceMetrics: settings.performanceMetrics, backend: settings.backend, chatGPTAuthDir: settings.chatGPTAuthDir }), settings.performanceMetrics);
+    : openAIBackend(createInferenceClient({ baseUrl: settings.baseUrl, apiKey: secrets.llmApiKey(), timeoutMs: settings.timeoutMs, performanceMetrics: settings.performanceMetrics, backend, chatGPTAuthDir: settings.chatGPTAuthDir }), settings.performanceMetrics);
+  clients.set(backend, client);
   return client;
 }

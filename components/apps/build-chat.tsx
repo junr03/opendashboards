@@ -83,6 +83,7 @@ export function BuildChat({
   // hasPendingPrompt off mid-send, and reopening a thread then would abort it.
   const [startedWithPrompt] = useState(hasPendingPrompt);
   const [latestPerformance, setLatestPerformance] = useState<(InferencePerformance & { browser_ms: number; thread_id: string }) | null>(null);
+  const selectedModel = useRef<{ appId: string; id: string } | undefined>(undefined);
   const storage = useMemo(() => localThreadStorage(appId), [appId]);
   // The dashboard on screen: the one in the URL, or the app's first on its home.
   const pathname = usePathname();
@@ -106,6 +107,7 @@ export function BuildChat({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             threadId,
+            modelId: selectedModel.current?.appId === appId ? selectedModel.current.id : undefined,
             runId: crypto.randomUUID(),
             tools: [],
             context: viewing.current ? [{ description: VIEWING_DASHBOARD, value: viewing.current }] : [],
@@ -136,7 +138,7 @@ export function BuildChat({
         <div className="flex min-h-0 flex-1 flex-col [&_.openui-behind-the-scenes\_\_items]:overscroll-auto!">
           <ThreadBar />
           <ThreadMessages hasDashboards={dashboards.length > 0} />
-          <InferenceBackend />
+          <InferenceBackend key={appId} appId={appId} onModelChange={id => { selectedModel.current = { appId, id }; }} />
           <Composer />
           {latestPerformance && <InferencePerformancePanel report={latestPerformance} />}
         </div>
