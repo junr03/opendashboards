@@ -143,6 +143,13 @@ try {
   if (!ready) throw new Error(`App server did not start:\n${serverLog}`);
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  if (process.env.SMOKE_BACKEND !== "chatgpt") {
+    await page.addInitScript(({ appId }) => localStorage.setItem(`inference-model:${appId}`, "alternate"), { appId });
+    await page.route("**/api/inference", async route => {
+      await new Promise(resolve => setTimeout(resolve, 3000));
+      await route.continue();
+    });
+  }
   const external = [];
   const pageErrors = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -165,6 +172,9 @@ try {
   if (process.env.SMOKE_BACKEND === "chatgpt") {
     await expect(page.getByText("Using ChatGPT plan", { exact: true })).toBeVisible();
     expect((await page.request.get(`${origin}/api/inference`)).status()).toBe(200);
+  }
+  if (process.env.SMOKE_BACKEND !== "chatgpt") {
+    expect(modelCalls.slice(0, 3).map(call => call.model)).toEqual(["alternate-model", "alternate-model", "alternate-model"]);
   }
   const afterCreate = requests;
   await page.getByRole("radio", { name: "7 days", exact: true }).click();

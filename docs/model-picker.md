@@ -32,7 +32,8 @@ mounted. The picker reports its sign-in state and links to usage/settings.
 Selection is remembered per app in this browser. Each new turn captures the
 choice, including its tools' dashboard generation. Switching during a turn only
 changes subsequent turns. Reloads retain the choice; removed choices fall back to
-the deployment default. Existing clients omitting `modelId` keep default behavior.
+the deployment default once the catalog loads. If a removed choice is sent before
+the catalog loads, the server rejects it without inference. Existing clients omitting `modelId` keep default behavior.
 Requests may only select catalog IDs; they cannot override endpoints or secrets.
 Concurrent users' selections are isolated. Stored conversation history stays in
 the app database and is reused when switching models. No database migration is

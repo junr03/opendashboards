@@ -102,12 +102,18 @@ export function BuildChat({
       send: async ({ threadId, messages, signal }) => {
         const started = performance.now();
         setLatestPerformance(null);
+        // Read the saved choice before catalog/status loading completes. In
+        // particular, never send a local-model user's prompt to a hosted default.
+        let modelId = selectedModel.current?.appId === appId ? selectedModel.current.id : undefined;
+        if (modelId === undefined) {
+          try { modelId = localStorage.getItem(`inference-model:${appId}`) ?? undefined; } catch {}
+        }
         const response = await fetch(`/api/apps/${encodeURIComponent(appId)}/chat`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             threadId,
-            modelId: selectedModel.current?.appId === appId ? selectedModel.current.id : undefined,
+            modelId,
             runId: crypto.randomUUID(),
             tools: [],
             context: viewing.current ? [{ description: VIEWING_DASHBOARD, value: viewing.current }] : [],

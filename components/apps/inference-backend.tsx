@@ -27,7 +27,7 @@ export function InferenceBackend({ appId, onModelChange }: { appId: string; onMo
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [appId]);
-  if (!catalog) return <div className="border-t px-3 py-2 text-xs text-muted-foreground" role="status">{failed ? "Model list unavailable. New turns use the deployment default." : "Loading models…"}</div>;
+  if (!catalog) return <div className="border-t px-3 py-2 text-xs text-muted-foreground" role="status">{failed ? "Model list unavailable. Reload to choose a model." : "Loading models…"}</div>;
   const model = catalog.models.find(model => model.id === selected)!;
   const status = catalog.providers.find(status => status.backend === model.backend)!;
   const provider = inferenceProviders[model.backend];
