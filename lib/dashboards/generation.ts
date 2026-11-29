@@ -1,5 +1,6 @@
 import { createParser, generateSystemPrompt, type LibrarySpec, type ToolSpec } from "@openuidev/lang-core";
 import type OpenAI from "openai";
+import type { CompletionClient } from "@/lib/inference/contracts";
 import { z } from "zod";
 
 import type { Tool } from "@/lib/tools";
@@ -37,7 +38,7 @@ export async function validateDocument(input: unknown, toolNames: string[]): Pro
 }
 
 /** A bounded local repair loop; a failed generation never overwrites a working version. */
-export function createDashboardGenerator({ client, model, tools }: { client: OpenAI; model: string; tools: Tool[] }) {
+export function createDashboardGenerator({ client, model, tools }: { client: CompletionClient; model: string; tools: Tool[] }) {
   const toolSpecs: ToolSpec[] = tools.map((tool) => ({ name: tool.name, description: tool.description,
     inputSchema: tool.parameters, outputSchema: tool.output && typeof tool.output === "object" ? { example: tool.output } : {},
     annotations: { readOnlyHint: true } }));

@@ -5,6 +5,7 @@ export const common: CommonSettings = {
   inference: {
     backend: process.env.LLM_BACKEND ?? "openai-compatible",
     chatGPTAuthDir: process.env.CHATGPT_AUTH_DIR ?? "",
+    claudeConfigDir: process.env.CLAUDE_CONFIG_DIR ?? "",
     baseUrl: process.env.LLM_BASE_URL ?? "http://127.0.0.1:11434/v1",
     model: process.env.LLM_MODEL ?? "qwen3:32b",
     dashboardModel: process.env.LLM_DASHBOARD_MODEL ?? process.env.LLM_MODEL ?? "qwen3:32b",

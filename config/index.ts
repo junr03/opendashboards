@@ -86,8 +86,9 @@ export const secrets = {
  */
 export function settingsProblems(name: Environment, settings: Settings): string[] {
   const inferenceProblems: string[] = [];
-  if (!["openai-compatible", "chatgpt"].includes(settings.inference.backend)) inferenceProblems.push("LLM_BACKEND must be openai-compatible or chatgpt");
+  if (!["openai-compatible", "chatgpt", "claude-code"].includes(settings.inference.backend)) inferenceProblems.push("LLM_BACKEND must be openai-compatible, chatgpt or claude-code");
   if (settings.inference.backend === "chatgpt" && !settings.inference.chatGPTAuthDir.startsWith("/")) inferenceProblems.push("CHATGPT_AUTH_DIR must be an absolute protected directory for the chatgpt backend");
+  if (settings.inference.backend === "claude-code" && !settings.inference.claudeConfigDir.startsWith("/")) inferenceProblems.push("CLAUDE_CONFIG_DIR must be an absolute protected directory for the claude-code backend");
   try {
     const url = new URL(settings.inference.baseUrl);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) inferenceProblems.push("inference.baseUrl must be an http(s) URL without credentials, query, or fragment");

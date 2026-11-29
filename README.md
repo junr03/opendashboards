@@ -79,7 +79,7 @@ Sign up at [opendashboards.com](https://opendashboards.com). Nothing to install.
 
 ### Run it yourself
 
-You need Node 24, pnpm 9.15.4, Docker, and an OpenAI-compatible inference server.
+You need Node 24, pnpm 9.15.4, Docker, and an inference backend.
 
 ```bash
 git clone https://github.com/junr03/opendashboards.git
@@ -100,6 +100,9 @@ Standalone production hosting includes an operator login and AES-256-GCM credent
 Set `AUTH_PASSWORD`, `AUTH_SECRET`, `ENCRYPTION_KEY`, `APP_ORIGIN`, and your inference settings,
 then use the Docker Compose app profile. The [deployment guide](docs/self-hosting.md) covers
 container networking, optional Ollama hosting, backups, and migration of existing Cloud data.
+
+Hosted plan alternatives: [ChatGPT](docs/chatgpt-inference.md) or
+[Claude via Claude Code](docs/claude-inference.md). Ollama remains available.
 
 For databases on private networks, see [operator-authorized private data sources](docs/private-data-sources.md).
 

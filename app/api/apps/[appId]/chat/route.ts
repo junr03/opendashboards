@@ -1,6 +1,7 @@
 import { EventType, type BaseEvent } from "@ag-ui/core";
 import { waitUntil } from "@vercel/functions";
 import { APIError } from "openai";
+import { InferenceError } from "@/lib/inference/errors";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 
 import { getInference, withInferenceTurn } from "@/lib/inference";
@@ -115,17 +116,10 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
         turn.onDashboardStarted = (started) => emit({ type: EventType.CUSTOM, name: DASHBOARD_STARTED, value: started } as BaseEvent);
         emit({ type: EventType.RUN_STARTED, threadId, runId } as BaseEvent);
 
-        const runner = getInference().chat.completions.runTools(
-          {
-            model: model(),
-            messages: [...system, ...messages],
-            tools: agentTools(),
-            toolContext: turn,
-            stream: true,
-            ...(config().inference.performanceMetrics ? { stream_options: { include_usage: true } } : {}),
-          },
-          { signal: request.signal, maxChatCompletions: maxRounds() },
-        );
+        const runner = getInference().runAgent({
+          model: model(), messages: [...system, ...messages], tools: agentTools(),
+          context: turn, signal: request.signal, maxRounds: maxRounds(),
+        });
         runner.on("chunk", (chunk) => translate.chunk(chunk));
         runner.on("message", (message) => translate.message(message));
 
@@ -152,7 +146,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
             // Stopped: saved as far as it got, including the message the model was still
             // writing, so the chat still has it after a reload. The browser has gone, so
             // waitUntil keeps the function alive for the save.
-            const writing = runner.currentChatCompletionSnapshot?.choices[0]?.message;
+            const writing = runner.partialMessage;
             const partial: ChatCompletionMessageParam[] =
               writing?.content || writing?.tool_calls?.length
                 ? [{ role: "assistant", content: writing.content ?? null, tool_calls: writing.tool_calls }]
@@ -190,6 +184,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 
 /** What the chat shows when a turn fails, the model server's refusals by name, and a label for alerts. */
 function turnFailure(error: unknown): { cause: string; message: string } {
+  if (error instanceof InferenceError) return { cause: error.status === 401 ? "key_refused" : error.status === 429 ? "rate_limited" : "upstream_error", message: error.message };
   if (error instanceof APIError) {
     if (config().inference.backend === "chatgpt") {
       const code = error.code ?? "";
