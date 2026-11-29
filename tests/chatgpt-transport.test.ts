@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import OpenAI from "openai";
 import { chatGPTFetch, withInferenceTurn } from "@/lib/inference/chatgpt/transport";
 import { writePrivate, ISSUER } from "@/lib/inference/chatgpt/session.mjs";
+import { openAIBackend } from "@/lib/inference/openai";
 import { createInferenceClient } from "@/lib/inference";
 import { createInferencePerformance, measuredInferenceFetch, withInferencePhase } from "@/lib/inference/performance";
 
@@ -47,6 +48,19 @@ async function fixture(run: (client: OpenAI, calls: Body[], state: { mode: strin
 }
 
 describe("ChatGPT Responses transport",()=>{
+  it("preserves tool context, streaming and history through the shared app interface",async()=>{
+    await fixture(async(client)=>{
+      const signal=new AbortController().signal;
+      const execute=vi.fn(async(_input:unknown,context:{userId:string;signal:AbortSignal})=>context.userId);
+      const runner=openAIBackend(client,false).runAgent({model:"chat-fixture",messages:[{role:"user",content:"Build"}],tools:[{name:"local_tool",description:"Save",parameters:{type:"object"},execute}],context:{userId:"owner",signal},signal,maxRounds:3});
+      const chunks:unknown[]=[];runner.on("chunk",chunk=>chunks.push(chunk));await runner.done();
+      expect(execute).toHaveBeenCalledWith({title:"fixture"},{userId:"owner",signal});
+      expect(runner.messages.map(message=>message.role)).toEqual(["user","assistant","tool","assistant"]);
+      expect(runner.messages.at(-1)).toMatchObject({content:"Saved the dashboard."});
+      expect(runner.partialMessage).toBeUndefined();expect(chunks.length).toBeGreaterThan(0);
+    });
+  });
+
   it("runs the actual SDK tool loop, nested buffered generation, and encrypted reasoning replay",async()=>{
     const logs=vi.spyOn(console,"info").mockImplementation(()=>{});
     await fixture(async(client,calls)=>{

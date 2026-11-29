@@ -69,6 +69,12 @@ connecting your account. Ollama remains available with `LLM_BACKEND=openai-compa
 See [ChatGPT inference setup](chatgpt-inference.md) for local sign-in, secure server
 import, account model discovery, Compose settings, limits and reconnection.
 
+## Alternate Claude subscription backend
+
+Set `LLM_BACKEND=claude-code`, `LLM_MODEL=sonnet`, and `CLAUDE_CONFIG_DIR` to a
+protected writable persistent directory. Follow [Claude inference setup](claude-inference.md)
+to sign in through the official native runtime. ChatGPT and Ollama remain alternatives.
+
 ## Owned runtime
 
 | Operation | Implementation |
@@ -148,8 +154,12 @@ unknown. Effective tokens/second is output tokens divided by complete HTTP
 request duration, including model loading, queueing, prompt evaluation and
 generation. It is not decode-only speed. Inference wait is the union of request
 intervals, so overlapping calls are counted once. Other time includes tools,
-validation, database work and SDK retry backoff. Retries appear as separate
+validation, database work and SDK retry backoff. For HTTP adapters, retries appear as separate
 requests; dashboard repairs appear as separate dashboard calls.
+
+Claude Code uses native model-round timings including SDK/process overhead and
+internal retries, with unknown HTTP status. See its [measurement limits](claude-inference.md#tools-history-and-performance)
+when comparing it with HTTP adapters.
 
 Versioned `inference_call` and `inference_turn` JSON records go to server stdout.
 They contain generated trace/call IDs, timestamps, model, phase, status, timing
