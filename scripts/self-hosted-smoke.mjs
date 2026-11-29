@@ -4,7 +4,9 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium, expect } from "@playwright/test";
 import { parseMessage } from "@openuidev/lang-core";
 import pg from "pg";
@@ -25,6 +27,7 @@ let containerName;
 const network = [];
 let requests = 0;
 let latestArtifact;
+let chatGPTFixture;
 const revised = (program) => program.replace('"Owned revenue"', '"Owned revenue revised"');
 const program = `root = Dashboard([filters, section])
 $period = "30d"
@@ -36,6 +39,31 @@ const model = createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   const input = JSON.parse(body);
   requests++;
+  if (request.url === "/v1/responses") {
+    const chat = input.input.some(item => item.type === "additional_tools");
+    const last = input.input.at(-1);
+    let output;
+    if (!chat) {
+      const isEdit = input.input.some(item => typeof item.content === "string" && item.content.includes("Requested edit:"));
+      output = [{ type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({ program: isEdit ? revised(program) : program, scripts: { script_sales: 'return {total: args.period === "7d" ? 70 : 300};' } }) }] }];
+    } else if (last.type === "function_call_output") {
+      latestArtifact = parseMessage(last.output).attributes.artifact_id ?? latestArtifact;
+      output = [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "Saved the dashboard on your own stack." }] }];
+    } else {
+      const editing = String(last.content).includes("Revise");
+      output = [{ type: "function_call", id: randomUUID(), call_id: randomUUID(), name: editing ? "edit_dashboard" : "create_dashboard", arguments: JSON.stringify(editing ? { dashboard: latestArtifact, prompt: "Revise the section title" } : { title: "Fixture dashboard", description: "Self-hosted browser verification", prompt: "Show the fixture revenue by period" }) }];
+    }
+    response.writeHead(200, { "Content-Type": "text/event-stream" });
+    const send = event => response.write(`data: ${JSON.stringify(event)}\n\n`);
+    for (const [index, item] of output.entries()) {
+      if (item.type === "function_call") {
+        send({ type: "response.output_item.added", output_index: index, item: { ...item, arguments: "" } });
+        send({ type: "response.function_call_arguments.delta", output_index: index, delta: item.arguments });
+      } else send({ type: "response.output_text.delta", delta: item.content[0].text });
+    }
+    send({ type: "response.completed", response: { status: "completed", output, usage: { input_tokens: chat ? 200 : 1000, output_tokens: chat ? 20 : 100 } } });
+    response.end(); return;
+  }
   if (request.url !== "/v1/chat/completions") { response.writeHead(501).end(); return; }
   if (!input.stream) {
     const isEdit = input.messages.some((message) => message.content?.includes("Requested edit:"));
@@ -82,6 +110,14 @@ try {
     AUTH_PASSWORD: password, AUTH_SECRET: randomUUID(), AUTH_USER_ID: userId, AUTH_USER_EMAIL: "smoke@localhost", ENCRYPTION_KEY: "ab".repeat(32),
     SUPABASE_URL: "", ENABLE_DEMO_DATA: "", POSTHOG_KEY: "", NEXT_PUBLIC_POSTHOG_KEY: "", NEXT_TELEMETRY_DISABLED: "1",
   };
+  if (process.env.SMOKE_BACKEND === "chatgpt") {
+    if (process.env.SMOKE_IMAGE) throw new Error("ChatGPT browser fixture currently uses a local production build");
+    chatGPTFixture = await mkdtemp(join(tmpdir(), "opendashboards-chatgpt-browser-"));
+    await writeFile(join(chatGPTFixture, "credentials.json"), JSON.stringify({ issuer: "https://auth.openai.com", subject: "fixture", client_id: "oaiapp_fixture", access_token: "fixture-access", refresh_token: "fixture-refresh", scopes: ["chatgpt.tokens.use.direct"], expires_at: Date.now() + 3_600_000 }), { mode: 0o600 });
+    const preload = join(chatGPTFixture, "fixture-fetch.mjs");
+    await writeFile(preload, `const original = globalThis.fetch; globalThis.fetch = (input, init) => { const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url; if (url === "https://api.openai.com/v1/responses") return original("http://127.0.0.1:${modelPort}/v1/responses", init); return original(input, init); };`);
+    Object.assign(runtimeEnv, { LLM_BACKEND: "chatgpt", CHATGPT_AUTH_DIR: chatGPTFixture, NODE_OPTIONS: `--import=${preload}` });
+  }
   let command = process.execPath;
   let commandArgs = ["node_modules/next/dist/bin/next", development ? "dev" : "start", "-H", "127.0.0.1", "-p", String(port)];
   if (process.env.SMOKE_IMAGE) {
@@ -123,6 +159,10 @@ try {
   await page.goto(`${origin}/apps/${appId}`);
   await expect(page.getByText("Owned revenue", { exact: true })).toBeVisible({ timeout: 90_000 });
   await expect(page.getByText("300", { exact: true })).toBeVisible();
+  if (process.env.SMOKE_BACKEND === "chatgpt") {
+    await expect(page.getByText("Using ChatGPT plan", { exact: true })).toBeVisible();
+    expect((await page.request.get(`${origin}/api/inference`)).status()).toBe(200);
+  }
   const afterCreate = requests;
   await page.getByRole("radio", { name: "7 days", exact: true }).click();
   await expect(page.getByText("70", { exact: true })).toBeVisible();
@@ -175,4 +215,5 @@ try {
   model.closeAllConnections(); await new Promise((resolve) => model.close(resolve));
   await db.query("DELETE FROM apps WHERE id=$1 AND user_id=$2", [appId, userId]);
   await db.end();
+  if (chatGPTFixture) await rm(chatGPTFixture, { recursive: true, force: true });
 }

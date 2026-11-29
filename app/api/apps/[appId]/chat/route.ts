@@ -3,7 +3,7 @@ import { waitUntil } from "@vercel/functions";
 import { APIError } from "openai";
 import type { ChatCompletionMessageParam } from "openai/resources/chat/completions";
 
-import { getInference } from "@/lib/inference";
+import { getInference, withInferenceTurn } from "@/lib/inference";
 import { track } from "@/lib/analytics";
 import { agentTools, maxRounds, model, SYSTEM_PROMPT, type TurnContext } from "@/lib/agent";
 import { createAgUiTranslator, sse } from "@/lib/agent/ag-ui";
@@ -105,7 +105,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 
   const body = new ReadableStream({
     async start(controller) {
-      return profiling.run(async () => {
+      return profiling.run(() => withInferenceTurn(async () => {
         const emit = (event: BaseEvent) => controller.enqueue(encoder.encode(sse(event)));
         const emitPerformance = (outcome: "completed" | "failed") => {
           const report = profiling.finish(outcome);
@@ -179,7 +179,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
         emitPerformance("completed");
         emit({ type: EventType.RUN_FINISHED, threadId, runId } as BaseEvent);
         controller.close();
-      });
+      }));
     },
   });
 
@@ -191,6 +191,13 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
 /** What the chat shows when a turn fails, the model server's refusals by name, and a label for alerts. */
 function turnFailure(error: unknown): { cause: string; message: string } {
   if (error instanceof APIError) {
+    if (config().inference.backend === "chatgpt") {
+      const code = error.code ?? "";
+      if (code === "subscription_sharing_usage_limit_exceeded") return { cause: "rate_limited", message: "ChatGPT plan usage limit reached. Open Inference settings → Manage usage to review your app and plan limits, or select Ollama in deployment settings." };
+      if (code === "subscription_sharing_user_not_eligible") return { cause: "key_refused", message: "ChatGPT plan usage is unavailable for this account or workspace. Select another authorized account or Ollama." };
+      if (error.status === 401 || ["chatgpt_sign_in_required", "consent_required", "identity_mismatch"].includes(code)) return { cause: "key_refused", message: "ChatGPT needs sign-in or plan permission. Open Inference settings for reconnection instructions." };
+      if (error.status === 403) return { cause: "key_refused", message: "ChatGPT refused this request because of account, workspace or access restrictions. Review Inference settings." };
+    }
     // An error the model server sends inside the stream has no HTTP status; its code carries it ("429").
     const status = error.status ?? (typeof error.code === "string" ? Number(error.code) : undefined);
     if (status === 429) {

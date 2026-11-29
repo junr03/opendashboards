@@ -86,6 +86,8 @@ export const secrets = {
  */
 export function settingsProblems(name: Environment, settings: Settings): string[] {
   const inferenceProblems: string[] = [];
+  if (!["openai-compatible", "chatgpt"].includes(settings.inference.backend)) inferenceProblems.push("LLM_BACKEND must be openai-compatible or chatgpt");
+  if (settings.inference.backend === "chatgpt" && !settings.inference.chatGPTAuthDir.startsWith("/")) inferenceProblems.push("CHATGPT_AUTH_DIR must be an absolute protected directory for the chatgpt backend");
   try {
     const url = new URL(settings.inference.baseUrl);
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) inferenceProblems.push("inference.baseUrl must be an http(s) URL without credentials, query, or fragment");

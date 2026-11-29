@@ -58,6 +58,8 @@ export type DemoData = {
 /** The same in every environment. */
 export type CommonSettings = {
   inference: {
+    backend: string;
+    chatGPTAuthDir: string;
     /** Operator-controlled OpenAI-compatible inference endpoint. Never chosen by application users. */
     baseUrl: string;
     /** The model that runs the Build agent and builds dashboards. */
