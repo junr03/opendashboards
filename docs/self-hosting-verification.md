@@ -5,11 +5,12 @@
 Rebased the fork's main through `46bed86` onto `thesysdev/opendashboards` main at `3336824`.
 
 - TypeScript (`tsc --noEmit`), ESLint (`eslint .`), and the production Next.js build passed.
-- Regression suite: 48 files passed; 789 tests passed, 23 optional-service tests skipped.
+- Regression suite after review fixes: 50 files passed; 799 tests passed, 23 optional-service tests skipped.
 - `drizzle-kit check` passed, and `drizzle-kit generate` reported no schema changes against the combined snapshots.
 - A database upgrade test applies the original six fork migrations, inserts an existing app, dashboard version and conversation, then applies the workspace and billing migrations twice. It verifies preserved migration hashes and stored content, workspace backfill, and idempotent startup.
-- Local artifact tests cover shared editor, viewer and guest access, edit and delete permissions, revocation, and private per-member chat history.
-- The production Chromium smoke flow passed standalone login, model selection, dashboard creation/edit/reload, reactive filters without additional inference, performance reporting, local history, and zero external browser requests.
+- Local artifact tests cover shared editor, viewer and guest access, edit and delete permissions, revocation, and private per-member chat history. Temporary memberships are cleaned up so fixture order cannot grant access in later connection tests.
+- Script execution tests run real QuickJS scripts against a stubbed `postgres_query` callback and verify executed SQL, bound parameters, original source results, transformations, caught failures, and bounded evidence. Route tests cover explicit editor opt-in, viewer denial, ordinary viewer queries without evidence, and revocation during execution.
+- The production Chromium smoke flow passed standalone login, model selection, dashboard creation/edit/reload, reactive filters without additional inference, performance reporting, local history, and zero external browser requests. A second authenticated context picks up an edit through the 30-second version check without reloading, and focus refresh preserves an unchanged filter. The browser also verifies Sources transformations, editor-to-viewer downgrade, query responses without evidence for viewers, and clearing rendered content after revocation.
 
 The upgrade checks use temporary local test data. No deployed database was migrated. Stripe billing and real model-provider access were not exercised in this integration pass.
 

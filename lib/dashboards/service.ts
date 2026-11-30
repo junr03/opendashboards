@@ -112,9 +112,9 @@ export function createDashboardService({ db, gate = OPEN_GATE }: { db: Database;
     },
 
     /** The dashboard for a local artifact and what the caller may do in its app, if they can open it. */
-    async findByArtifact(userId: string, artifactId: string): Promise<{ id: string; appId: string; grant: AppGrant } | null> {
+    async findByArtifact(userId: string, artifactId: string): Promise<{ id: string; appId: string; title: string; description: string | null; grant: AppGrant } | null> {
       const [row] = await db
-        .select({ id: dashboards.id, appId: dashboards.appId })
+        .select({ id: dashboards.id, appId: dashboards.appId, title: dashboards.title, description: dashboards.description })
         .from(dashboards)
         .where(eq(dashboards.artifactId, artifactId))
         .limit(1);

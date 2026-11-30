@@ -24,6 +24,8 @@ const password = randomUUID();
 let appServer;
 let serverLog = "";
 let browser;
+let observerContext;
+let observer;
 let containerName;
 const network = [];
 let requests = 0;
@@ -177,7 +179,10 @@ try {
   if (await dismissShareHint.isVisible()) await dismissShareHint.click();
   await expect(page.getByRole("button", { name: "Sources", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "All sources", exact: true }).click();
-  await expect(page.getByRole("dialog").getByText("script_sales", { exact: true }).first()).toBeVisible();
+  await page.getByRole("dialog").locator('button[data-source="data"]').click();
+  await expect(page.getByRole("dialog").locator("pre")).toContainText("Transformation");
+  await expect(page.getByRole("dialog").locator("pre")).toContainText('return {total: args.period');
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   if (process.env.SMOKE_BACKEND === "chatgpt") {
     await expect(page.getByText("Using ChatGPT plan", { exact: true })).toBeVisible();
@@ -186,6 +191,20 @@ try {
   if (process.env.SMOKE_BACKEND !== "chatgpt") {
     expect(modelCalls.slice(0, 3).map(call => call.model)).toEqual(["alternate-model", "alternate-model", "alternate-model"]);
   }
+  observerContext = await browser.newContext();
+  await observerContext.addCookies(await page.context().cookies());
+  observer = await observerContext.newPage();
+  // Keep the polling branch deterministic while the other session is being edited.
+  await observer.addInitScript(() => Object.defineProperty(document, "visibilityState", { get: () => "visible" }));
+  await observer.goto(page.url());
+  await expect(observer.getByRole("heading", { name: "Owned revenue", exact: true })).toBeVisible();
+  await observer.getByRole("radio", { name: "7 days", exact: true }).click();
+  await expect(observer.getByText("70", { exact: true }).filter({ visible: true })).toBeVisible();
+  const unchanged = observer.waitForResponse(response => new URL(response.url()).pathname.startsWith("/api/artifacts/"));
+  await observer.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await unchanged;
+  await expect(observer.getByRole("radio", { name: "7 days", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(observer.getByText("70", { exact: true }).filter({ visible: true })).toBeVisible();
   const afterCreate = requests;
   await page.getByRole("radio", { name: "7 days", exact: true }).click();
   await expect(page.getByText("70", { exact: true }).filter({ visible: true })).toBeVisible();
@@ -206,6 +225,8 @@ try {
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Owned revenue revised", exact: true })).toBeVisible({ timeout: 90_000 });
   expect(modelCalls.slice(callsBeforeSwitch)).toEqual(Array.from({ length: 3 }, () => ({ path: "/v1/chat/completions", model: "alternate-model" })));
+  await expect(observer.getByRole("heading", { name: "Owned revenue revised", exact: true })).toBeVisible({ timeout: 40_000 });
+  console.log("PASS: another browser session picks up a dashboard edit automatically; unchanged refresh preserves filters.");
   const performance = page.getByText(/Performance · .*3 model requests/);
   await expect(performance).toBeVisible({ timeout: 15000 });
   await performance.click();
@@ -229,6 +250,24 @@ try {
   await mkdir("test-results", { recursive: true });
   await page.screenshot({ path: "test-results/self-hosted-dashboard.png", fullPage: true });
   console.log("PASS: standalone login, streamed tool calls, dashboard create/edit/reload, reactive filters without inference, Sources inspection, local history, and zero external browser requests.");
+  const currentArtifact = await db.query("SELECT artifact_id FROM dashboards WHERE app_id=$1", [appId]);
+  await db.query("UPDATE org_members SET role='viewer' WHERE org_id=$1 AND user_id=$2", [orgId, userId]);
+  const deniedSources = await page.request.post(`${origin}/api/interpreter`, { headers: { Origin: origin }, data: {
+    id: currentArtifact.rows[0].artifact_id, name: "script_sales", includeSources: true,
+  } });
+  expect(deniedSources.status()).toBe(403);
+  const viewQuery = await page.request.post(`${origin}/api/interpreter`, { headers: { Origin: origin }, data: {
+    id: currentArtifact.rows[0].artifact_id, name: "script_sales", arguments: {period: "30d"},
+  } });
+  expect(await viewQuery.json()).toEqual({ result: { total: 300 } });
+  const downgrade = observer.waitForResponse(response => new URL(response.url()).pathname.startsWith("/api/artifacts/"));
+  await observer.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await downgrade;
+  await expect(observer.getByRole("button", { name: "Sources", exact: true })).toHaveCount(0);
+  await db.query("DELETE FROM org_members WHERE org_id=$1 AND user_id=$2", [orgId, userId]);
+  await observer.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await expect(observer.getByRole("heading", { name: "Owned revenue revised", exact: true })).toHaveCount(0);
+  console.log("PASS: viewer downgrade removes Sources, query responses omit evidence, and revocation clears rendered content.");
 } catch (error) {
   await mkdir("test-results", { recursive: true });
   await writeFile("test-results/self-hosted-server.log", serverLog + "\n" + JSON.stringify(network));

@@ -24,7 +24,9 @@ export const GET = route<Ctx>(async (request, user, { params }) => {
       "Cache-Control": "private, no-store", "Content-Disposition": `attachment; filename="dashboard-v${artifact.version}.json"`,
     } });
   }
-  return Response.json({ id: artifact.id, version: artifact.version, program: artifact.program }, { headers: { "Cache-Control": "private, no-store" } });
+  return Response.json({ id: artifact.id, version: artifact.version, program: artifact.program,
+    title: dashboard.title, description: dashboard.description,
+    canInspectSources: can("dashboard", "update", dashboard.grant.facts) }, { headers: { "Cache-Control": "private, no-store" } });
 });
 
 /** Imports a validated document. Local edits require If-Match to avoid overwriting a newer version. */

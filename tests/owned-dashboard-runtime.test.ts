@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "@/lib/db";
 import { apps, appThreads, chatTurns, dashboardArtifacts, dashboardVersions, orgMembers, appGuests } from "@/lib/db/schema";
@@ -86,34 +86,38 @@ describe("owned artifacts and history", () => {
   it("shares local versions with editors and viewers while keeping each member's chat private", async () => {
     const id = await app();
     const { orgId } = workspaceOf("alice");
-    await db.insert(orgMembers).values([
-      { orgId, userId: "bob", role: "editor", addedBy: "alice" },
-      { orgId, userId: "viewer", role: "viewer", addedBy: "alice" },
-    ]).onConflictDoNothing();
-    await db.update(apps).set({ teamAccess: "edit" }).where(eq(apps.id, id));
-    await db.insert(appGuests).values({ appId: id, email: "guest@example.com", invitedBy: "alice" });
-    const artifact = await artifacts.create("alice", id, "Shared revenue", document);
-    for (const member of ["bob", "viewer", "guest"]) {
-      expect(await artifacts.read(member, id, artifact.id)).toMatchObject(document);
+    try {
+      await db.insert(orgMembers).values([
+        { orgId, userId: "bob", role: "editor", addedBy: "alice" },
+        { orgId, userId: "viewer", role: "viewer", addedBy: "alice" },
+      ]).onConflictDoNothing();
+      await db.update(apps).set({ teamAccess: "edit" }).where(eq(apps.id, id));
+      await db.insert(appGuests).values({ appId: id, email: "guest@example.com", invitedBy: "alice" });
+      const artifact = await artifacts.create("alice", id, "Shared revenue", document);
+      for (const member of ["bob", "viewer", "guest"]) {
+        expect(await artifacts.read(member, id, artifact.id)).toMatchObject(document);
+      }
+      for (const viewer of ["viewer", "guest"]) {
+        await expect(artifacts.update(viewer, id, artifact.id, 1, document)).rejects.toMatchObject({ status: 409 });
+        await expect(artifacts.create(viewer, id, "Blocked", document)).rejects.toMatchObject({ status: 404 });
+        expect(await metadata.remove(viewer, id, artifact.id)).toBe(false);
+      }
+      expect((await artifacts.update("bob", id, artifact.id, 1, document)).version).toBe(2);
+      const conversation = await threads.create("bob", id, "My own chat");
+      if (!conversation.ok) throw new Error("Editor cannot create a thread");
+      await threads.append("bob", id, conversation.data.id, "turn", [{ role: "user", content: "Private history" }]);
+      expect(await threads.messages("alice", id, conversation.data.id)).toBeNull();
+      await db.update(apps).set({ teamAccess: "private" }).where(eq(apps.id, id));
+      expect(await artifacts.read("bob", id, artifact.id)).toBeNull();
+      expect(await threads.messages("bob", id, conversation.data.id)).toBeNull();
+      await expect(threads.append("bob", id, conversation.data.id, "after-revoke", [])).rejects.toThrow("Thread not found");
+      await db.update(apps).set({ teamAccess: "edit" }).where(eq(apps.id, id));
+      expect(await metadata.remove("bob", id, artifact.id)).toBe(true);
+      expect(await artifacts.read("alice", id, artifact.id)).toBeNull();
+      expect(await db.select().from(dashboardVersions)).toHaveLength(0);
+    } finally {
+      await db.delete(orgMembers).where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.userId, ["bob", "viewer"])));
     }
-    for (const viewer of ["viewer", "guest"]) {
-      await expect(artifacts.update(viewer, id, artifact.id, 1, document)).rejects.toMatchObject({ status: 409 });
-      await expect(artifacts.create(viewer, id, "Blocked", document)).rejects.toMatchObject({ status: 404 });
-      expect(await metadata.remove(viewer, id, artifact.id)).toBe(false);
-    }
-    expect((await artifacts.update("bob", id, artifact.id, 1, document)).version).toBe(2);
-    const conversation = await threads.create("bob", id, "My own chat");
-    if (!conversation.ok) throw new Error("Editor cannot create a thread");
-    await threads.append("bob", id, conversation.data.id, "turn", [{ role: "user", content: "Private history" }]);
-    expect(await threads.messages("alice", id, conversation.data.id)).toBeNull();
-    await db.update(apps).set({ teamAccess: "private" }).where(eq(apps.id, id));
-    expect(await artifacts.read("bob", id, artifact.id)).toBeNull();
-    expect(await threads.messages("bob", id, conversation.data.id)).toBeNull();
-    await expect(threads.append("bob", id, conversation.data.id, "after-revoke", [])).rejects.toThrow("Thread not found");
-    await db.update(apps).set({ teamAccess: "edit" }).where(eq(apps.id, id));
-    expect(await metadata.remove("bob", id, artifact.id)).toBe(true);
-    expect(await artifacts.read("alice", id, artifact.id)).toBeNull();
-    expect(await db.select().from(dashboardVersions)).toHaveLength(0);
   });
 
   it("appends stopped/tool turns idempotently and cascades all content on app deletion", async () => {
