@@ -5,6 +5,10 @@
  * environment variables, read in index.ts.
  */
 
+import type { PlansSettings } from "./plans";
+
+export type { CatalogPlan, PlansSettings, StripePlan } from "./plans";
+
 /** local: `next dev` and tests. prod: production builds and `next start`. */
 export const ENVIRONMENTS = ["local", "prod"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
@@ -162,6 +166,14 @@ export type EnvironmentSettings = {
    * OAuth sign-ins come back here, so it must be exactly what the browser uses.
    */
   appOrigin: string;
+  /**
+   * Sign in to MCP servers as `${appOrigin}/oauth/client-metadata.json` where
+   * their authorization server supports client ID metadata documents (CIMD),
+   * instead of registering a new client every time. The server fetches that
+   * document itself, so it must be reachable from the internet without signing
+   * in or a bot check: an https appOrigin, and the gateway letting it through.
+   */
+  mcpClientMetadataDocument: boolean;
   secrets: {
     /** Store data-source keys unencrypted when no KMS key is configured. Local only. */
     allowPlaintext: boolean;
@@ -176,6 +188,12 @@ export type EnvironmentSettings = {
      */
     connectAttemptTimeoutMs: number | null;
   };
+  /**
+   * Paid plans, billed through Stripe (config/plans.ts). null: billing and
+   * plan limits are off, and everything is allowed: self-hosted installs,
+   * and local unless a developer is testing billing.
+   */
+  plans: PlansSettings | null;
 };
 
 export type Settings = CommonSettings & EnvironmentSettings;

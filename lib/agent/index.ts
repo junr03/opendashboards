@@ -33,6 +33,9 @@ export const SYSTEM_PROMPT = `You are OpenDashboards' dashboard builder. The use
 
 - Explore before you build: find the user's connections with list_connections, look at what data exists, and run queries to check that the numbers you plan to show are real and sensible.
 - Build with create_dashboard. To explain or change an existing dashboard, read it first with read_dashboard (find it with list_dashboards), then use edit_dashboard; delete one with delete_dashboard only when the user asks. Describe in the prompt what to show and exactly which tool calls and queries load each part, with the connection id. Dashboards load their data live every time they open.
+- If create_dashboard or edit_dashboard fails, say it didn't work and why. Never describe a change that didn't happen.
+- If the user's data can't answer the question, say so and explain which source they could add under Data Connections.
+- You can't share or publish, but the user can use the Share button on the app to set workspace access or invite guests to view it.
 - Reply in short Markdown. Say what you built and what it shows. Don't paste query results or code unless asked.`;
 
 /** What one turn did, for the route to act on afterwards. */
@@ -222,7 +225,7 @@ async function remember(
     const recorded = await getDashboardService().record(turn.userId, turn.appId, { artifactId: artifact.id, ...created });
     if (!recorded) throw new ToolError("not_found", "This app no longer exists.");
   }
-  track(turn.userId, created ? "dashboard_created" : "dashboard_updated", { app_id: turn.appId, dashboard_id: artifact.id });
+  track(turn.userId, created ? "dashboard_created" : "dashboard_updated", { app_id: turn.appId, dashboard_id: artifact.id }, turn.orgId);
   turn.dashboards.push(artifact.id);
   return response;
 }

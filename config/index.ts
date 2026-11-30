@@ -2,10 +2,20 @@ import { inferenceModels } from "./inference-models";
 import { common } from "./common";
 import { privateDestinationProblems } from "../lib/net/destination-policy";
 import { local } from "./local";
+import { plansFromEnv } from "./plans";
 import { prod } from "./prod";
 import type { Environment, EnvironmentSettings, Settings } from "./settings";
 
-export { ENVIRONMENTS, type DemoData, type DemoDataset, type Environment, type Settings } from "./settings";
+export {
+  ENVIRONMENTS,
+  type CatalogPlan,
+  type DemoData,
+  type DemoDataset,
+  type Environment,
+  type PlansSettings,
+  type Settings,
+  type StripePlan,
+} from "./settings";
 
 /**
  * OpenDashboards' configuration, in one place. The environment follows Next.js's
@@ -34,14 +44,15 @@ export function environment(env: Env = process.env): Environment {
 }
 
 /** The settings for an environment. */
-export function settingsFor(name: Environment): Settings {
-  return { ...common, ...ENVIRONMENT_SETTINGS[name] };
+export function settingsFor(name: Environment, env: Env = process.env): Settings {
+  const envSettings = ENVIRONMENT_SETTINGS[name];
+  return { ...common, ...envSettings, plans: envSettings.plans ?? plansFromEnv(env) };
 }
 
 /** This process's settings. */
-export function config(): Settings & { env: Environment } {
-  const env = environment();
-  return { env, ...settingsFor(env) };
+export function config(env: Env = process.env): Settings & { env: Environment } {
+  const name = environment(env);
+  return { env: name, ...settingsFor(name, env) };
 }
 
 /** Secrets, from environment variables only. Never logged, never in settings files. */
@@ -63,6 +74,10 @@ export const secrets = {
   supabaseUrl: () => process.env.SUPABASE_URL,
   /** Demo data: the password of the Demo Data project's read-only role. Unset locally: no demo datasets. */
   demoDataPassword: () => process.env.DEMO_DATABASE_PASSWORD,
+  /** Stripe's API key. Needed only when settings have plans. */
+  stripeSecretKey: () => process.env.STRIPE_SECRET_KEY,
+  /** Verifies that webhook events came from Stripe. */
+  stripeWebhookSecret: () => process.env.STRIPE_WEBHOOK_SECRET,
 };
 
 /**
@@ -83,7 +98,10 @@ export function settingsProblems(name: Environment, settings: Settings): string[
     if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) inferenceProblems.push("inference.baseUrl must be an http(s) URL without credentials, query, or fragment");
   } catch { inferenceProblems.push("inference.baseUrl must be a valid URL"); }
   if (!settings.inference.model.trim() || !settings.inference.dashboardModel.trim()) inferenceProblems.push("Inference models must be nonempty");
-  const problems = [...inferenceProblems, ...demoDatasetProblems(settings), ...privateDestinationProblems(settings.network.privateDestinations)];
+  const problems = [...inferenceProblems, ...planProblems(settings), ...demoDatasetProblems(settings), ...privateDestinationProblems(settings.network.privateDestinations)];
+  if (settings.mcpClientMetadataDocument && !/^https:\/\/[^/]+$/.test(settings.appOrigin)) {
+    problems.push(`${name}: mcpClientMetadataDocument needs an https:// appOrigin, which authorization servers can fetch from`);
+  }
   if (name === "local") return problems;
   if (settings.auth.devUser !== null) problems.push(`${name}: auth.devUser must be null; only local may skip the gateway`);
   if (settings.auth.publicHost === null) problems.push(`${name}: auth.publicHost must be set; it sits behind the gateway`);
@@ -116,6 +134,36 @@ function demoDatasetProblems(settings: Settings): string[] {
   return problems;
 }
 
+/**
+ * A plan catalog needs its free plan, Stripe ids on every paid plan and none
+ * on the free one, and limits that are whole numbers. (A missing or
+ * mistyped entitlement doesn't compile.)
+ */
+function planProblems(settings: Settings): string[] {
+  const { plans } = settings;
+  if (!plans) return [];
+  const problems: string[] = [];
+  const free = plans.catalog[plans.free];
+  if (!free) problems.push(`plans.free: "${plans.free}" isn't in the catalog`);
+  else if (free.stripe) problems.push(`plans.free: the free plan can't have Stripe prices`);
+  for (const [id, plan] of Object.entries(plans.catalog)) {
+    const label = `plans.catalog.${id}`;
+    if (!plan.name.trim()) problems.push(`${label}: name is empty`);
+    if (id !== plans.free) {
+      const ids = plan.stripe ? [plan.stripe.monthly, plan.stripe.annual, plan.stripe.portal.month, plan.stripe.portal.year] : [];
+      if (ids.length === 0 || ids.some((value) => !value.trim())) problems.push(`${label}: a paid plan needs its Stripe prices and portal configurations`);
+      if (plan.perSeat && !plan.stripe?.portal.seats?.trim()) problems.push(`${label}: a per-seat plan needs its seats portal configuration`);
+    }
+    for (const [entitlement, value] of Object.entries(plan.entitlements)) {
+      if ("max" in value && value.max !== null && (!Number.isInteger(value.max) || value.max < 1)) {
+        problems.push(`${label}.${entitlement}: max must be a whole number of 1 or more, or null`);
+      }
+    }
+  }
+  if (!/^[^@\s]+@[^@\s]+$/.test(plans.supportEmail)) problems.push("plans.supportEmail must be an email address");
+  return problems;
+}
+
 /** Which secrets an environment's settings need, and which are missing or invalid. */
 export function secretProblems(name: Environment, settings: Settings, env: Env = process.env): string[] {
   const problems: string[] = [];
@@ -134,6 +182,8 @@ export function secretProblems(name: Environment, settings: Settings, env: Env =
   if (name !== "local" && env.ENABLE_DEMO_DATA === "1" && settings.demoData.datasets.length && !env.DEMO_DATABASE_PASSWORD) {
     problems.push(`DEMO_DATABASE_PASSWORD is not set; ${name} offers demo datasets`);
   }
+  if (settings.plans && !env.STRIPE_SECRET_KEY) problems.push(`STRIPE_SECRET_KEY is not set; ${name} has paid plans`);
+  if (settings.plans && !env.STRIPE_WEBHOOK_SECRET) problems.push(`STRIPE_WEBHOOK_SECRET is not set; ${name} has paid plans`);
   return problems;
 }
 
@@ -145,7 +195,7 @@ export function secretProblems(name: Environment, settings: Settings, env: Env =
  */
 export function validateConfig({ withSecrets }: { withSecrets: boolean }, env: Env = process.env): void {
   const name = environment(env);
-  const settings = settingsFor(name);
+  const settings = settingsFor(name, env);
   const problems = [...settingsProblems(name, settings), ...(withSecrets ? secretProblems(name, settings, env) : [])];
   if (problems.length) {
     throw new ConfigError(`Invalid ${name} configuration:\n${problems.map((problem) => `  - ${problem}`).join("\n")}`);

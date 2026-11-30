@@ -1,28 +1,55 @@
 "use client";
 
-import { ChevronLeftIcon, PanelRightCloseIcon, SparklesIcon, XIcon } from "lucide-react";
+import { PanelRightCloseIcon, SparklesIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { renameAppAction } from "@/app/(app)/apps/actions";
 import { InlineRename } from "@/components/inline-rename";
+import { useViewOnly } from "@/components/billing/workspace-plan";
+import { OpenSidebarButton } from "@/components/shell/sidebar";
 import { Button } from "@/components/ui/button";
 import { appPath, dashboardPath, parseAppPath } from "@/lib/apps/paths";
+import { useWorkspaceId } from "@/lib/apps/use-workspace";
 import { cn } from "@/lib/utils";
 
 import { NewDashboard } from "./live-dashboard";
 
-type Dashboard = { id: string; title: string };
+type Dashboard = { id: string; title: string; description: string | null; artifactId: string };
 
 const BuildPanelContext = createContext<{ open: boolean; setOpen: (open: boolean) => void } | null>(null);
 
+/** Whether a Build turn is running, and the Build chat's way to say so. */
+const BuildRunningContext = createContext<{ running: boolean; setRunning: (running: boolean) => void } | null>(null);
+
 /**
- * A dashboard the Build chat is creating, shown in place of the page it started
- * on (`at`) until the app opens it: pending while the call runs, then streaming
- * from Cloud's `response`.
+ * Whether a Build turn is running: a dashboard it creates may still be building.
+ * False outside an app's workspace.
  */
-export type Creating = { at: string; response?: string };
+export function useBuildRunning(): boolean {
+  return use(BuildRunningContext)?.running ?? false;
+}
+
+/** For the Build chat: says when a turn starts and ends. */
+export function useSetBuildRunning() {
+  const context = use(BuildRunningContext);
+  if (!context) throw new Error("useSetBuildRunning must be used inside AppWorkspace");
+  return context.setRunning;
+}
+
+/**
+ * A dashboard the Build chat is creating, shown from the moment its call starts: on the page the
+ * call started on (`at`), then on its own page once the app opens it. `artifactId` is Cloud's,
+ * once the build has started.
+ */
+export type Creating = {
+  callId: string;
+  at: string;
+  artifactId?: string;
+  /** The turn has ended: the view goes once you leave its page. */
+  done?: boolean;
+};
 
 type DashboardResponses = {
   responses: Readonly<Record<string, string>>;
@@ -52,7 +79,7 @@ export function usePublishDashboardResponse() {
   return useDashboardResponses().publish;
 }
 
-/** For the Build chat: shows the dashboard it's creating, before the app has a page for it. */
+/** For the Build chat: shows the dashboard it's creating. */
 export function useSetCreatingDashboard() {
   return useDashboardResponses().setCreating;
 }
@@ -91,7 +118,11 @@ function AppTitle({
   // A saved name shows until the server's copy catches up.
   const [saved, setSaved] = useState<{ from: string; to: string } | null>(null);
   const shown = saved && saved.from === name ? saved.to : name;
+  const viewOnly = useViewOnly();
 
+  if (viewOnly) {
+    return <h1 className="min-w-0 truncate px-1.5 py-1 text-sm font-semibold">{shown}</h1>;
+  }
   if (renaming) {
     return (
       <h1 className="min-w-0 flex-1 sm:max-w-sm">
@@ -140,6 +171,7 @@ export function AppWorkspace({
   builder,
   dashboards,
   notice,
+  readOnly = false,
   children,
 }: {
   appId: string;
@@ -148,11 +180,13 @@ export function AppWorkspace({
   menu: React.ReactNode;
   builder: React.ReactNode;
   dashboards: Dashboard[];
+  /** For someone who can only view the app: no Build panel and no renaming. */
+  readOnly?: boolean;
   /** Shown above the dashboard: a source that needs signing in again, say. */
   notice?: React.ReactNode;
   children: React.ReactNode;
 }) {
-  const [open, setOpenState] = useState(dashboards.length === 0);
+  const [open, setOpenState] = useState(!readOnly && dashboards.length === 0);
   // Opening unmounts the header's Build button and closing hides the panel, so
   // whichever had focus is gone: hand focus to the other side. Only when someone
   // toggles it, not when the workspace first shows.
@@ -171,6 +205,8 @@ export function AppWorkspace({
     else openButtonRef.current?.focus();
   }, [open]);
   const buildPanel = useMemo(() => ({ open, setOpen }), [open, setOpen]);
+  const [buildRunning, setBuildRunning] = useState(false);
+  const buildRunningValue = useMemo(() => ({ running: buildRunning, setRunning: setBuildRunning }), [buildRunning]);
   const [responses, setResponses] = useState<Record<string, string>>({});
   const publish = useCallback(
     (artifactId: string, response: string) =>
@@ -181,34 +217,38 @@ export function AppWorkspace({
   const dashboardResponses = useMemo(() => ({ responses, publish, setCreating }), [responses, publish]);
   const [renaming, setRenaming] = useState(false);
   const startRename = useCallback(() => setRenaming(true), []);
-  // Moving to another page, or to the new dashboard once it opens, hands back to the page.
+  // The dashboard being created, once the app lists it: its title and its page.
+  const created = creating?.artifactId ? dashboards.find((d) => d.artifactId === creating.artifactId) : undefined;
   const pathname = usePathname();
-  // Leaving the page once the response is in means the app opened the new dashboard
-  // (or you moved on): it's done, so going back shows that page again.
-  if (creating?.response && creating.at !== pathname) setCreating(null);
-  const showCreating = creating !== null && creating.at === pathname;
+  const onItsPage = created !== undefined && parseAppPath(pathname).dashboardId === created.id;
+  // The view stays up while the app moves to the dashboard's page, so its renderer isn't
+  // remounted, and from then on belongs to that page.
+  if (creating && onItsPage && creating.at !== pathname) setCreating({ ...creating, at: pathname });
+  const showCreating = creating !== null && (pathname === creating.at || onItsPage);
+  // Once the turn has ended, leaving the page hands over to the pages.
+  if (creating?.done && !showCreating) setCreating(null);
 
   return (
     // Share completed dashboard responses between the chat and the dashboard view.
     <DashboardResponsesContext value={dashboardResponses}>
     <BuildPanelContext value={buildPanel}>
+    <BuildRunningContext value={buildRunningValue}>
     <RenameAppContext value={startRename}>
       {/* The Build panel runs the full height beside the dashboard column, header included. */}
       <div className="relative flex h-full min-h-0">
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
-            <Link
-              href="/apps"
-              aria-label="All apps"
-              className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-neutral-100 hover:text-foreground"
-            >
-              <ChevronLeftIcon className="size-4" aria-hidden />
-            </Link>
-            <AppTitle appId={appId} name={name} renaming={renaming} onRenamingChange={setRenaming} />
+          <header data-app-header className="flex h-12 shrink-0 items-center gap-2 border-b px-2">
+            {/* Only while the sidebar is collapsed: it lives here, so nothing is left beside the content. */}
+            <OpenSidebarButton />
+            {readOnly ? (
+              <h1 className="min-w-0 truncate px-1.5 py-1 text-sm font-semibold">{name}</h1>
+            ) : (
+              <AppTitle appId={appId} name={name} renaming={renaming} onRenamingChange={setRenaming} />
+            )}
             <div className="ml-1 hidden min-w-0 flex-1 items-center gap-1.5 overflow-hidden sm:flex">{badges}</div>
             <div className="ml-auto flex shrink-0 items-center gap-1">
               {/* One Build control at a time: this opens the panel, and the panel's own header closes it. */}
-              {!open && (
+              {!open && !readOnly && (
                 <Button
                   ref={openButtonRef}
                   variant="outline"
@@ -227,7 +267,17 @@ export function AppWorkspace({
 
           <MobileDashboardTabs appId={appId} dashboards={dashboards} />
           {notice}
-          {showCreating ? <NewDashboard response={creating.response} /> : children}
+          {/* A new dashboard shows from the moment its call starts, pending until it's built. */}
+          {creating && showCreating ? (
+            <NewDashboard
+              key={creating.callId}
+              appId={appId}
+              dashboard={created}
+              response={creating.artifactId ? responses[creating.artifactId] : undefined}
+            />
+          ) : (
+            children
+          )}
         </div>
 
         <aside
@@ -240,7 +290,7 @@ export function AppWorkspace({
             // (a phone) it covers the app header too; as a 380px sheet it starts under
             // the header, so the app's menu and connections stay in reach.
             "absolute inset-y-0 right-0 z-10 w-full shadow-xl sm:top-12 sm:w-[380px] lg:relative lg:top-0 lg:shadow-none",
-            open ? "flex" : "hidden",
+            open && !readOnly ? "flex" : "hidden",
           )}
         >
           {/* The chat's thread bar is the panel's header: chat picker, new chat, and
@@ -264,6 +314,7 @@ export function AppWorkspace({
         </aside>
       </div>
     </RenameAppContext>
+    </BuildRunningContext>
     </BuildPanelContext>
     </DashboardResponsesContext>
   );
@@ -272,6 +323,7 @@ export function AppWorkspace({
 /** Below md there's no sidebar, so the app's dashboards show as a strip of tabs. */
 function MobileDashboardTabs({ appId, dashboards }: { appId: string; dashboards: Dashboard[] }) {
   const { dashboardId } = parseAppPath(usePathname());
+  const orgId = useWorkspaceId();
   if (!dashboards.length) return null;
   const activeId = dashboardId ?? dashboards[0].id;
 
@@ -283,7 +335,7 @@ function MobileDashboardTabs({ appId, dashboards }: { appId: string; dashboards:
       {dashboards.map((dashboard, index) => (
         <Link
           key={dashboard.id}
-          href={index === 0 ? appPath(appId) : dashboardPath(appId, dashboard.id)}
+          href={index === 0 ? appPath(orgId, appId) : dashboardPath(orgId, appId, dashboard.id)}
           aria-current={dashboard.id === activeId ? "page" : undefined}
           className="shrink-0 rounded-md px-3 py-1 text-sm text-muted-foreground aria-[current=page]:bg-neutral-100 aria-[current=page]:font-medium aria-[current=page]:text-foreground"
         >

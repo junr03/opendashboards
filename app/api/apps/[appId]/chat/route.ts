@@ -11,7 +11,11 @@ import { agentTools, maxRounds, model, SYSTEM_PROMPT, type TurnContext } from "@
 import { createAgUiTranslator, sse } from "@/lib/agent/ag-ui";
 import { answerStoppedCalls, chatBodySchema, VIEWING_DASHBOARD, type ChatBody } from "@/lib/agent/messages";
 import { getAppService, getThreadService } from "@/lib/apps";
+import { getDb } from "@/lib/db";
+import { decide } from "@/lib/orgs/policy";
+import { getGate } from "@/lib/plans";
 import { getDashboardService } from "@/lib/dashboards";
+import { appGroups } from "@/lib/dashboards/cloud";
 import { HttpError, readJson, route } from "@/lib/http";
 import { addLogContext, logError } from "@/lib/log";
 import { count } from "@/lib/metrics";
@@ -22,6 +26,9 @@ import { PERFORMANCE_EVENT } from "@/lib/inference/measurements";
 type Ctx = { params: Promise<{ appId: string }> };
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+// Dashboards build inside the turn (the model checks the data first), so a turn needs time to finish.
+export const maxDuration = 300;
 
 /**
  * One turn of the Build chat. Runs the agent's tool loop over the configured model server
@@ -42,6 +49,15 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
   const runId = typeof parsed.data.runId === "string" ? parsed.data.runId : crypto.randomUUID();
   addLogContext({ thread: threadId, run: runId });
 
+  // Building is for members who can change the app: never a viewer, whatever the app grants the team.
+  const app = await getAppService().get(user.id, appId);
+  if (!app) throw new HttpError(404, "App not found");
+  const building = decide("app", "build", app.facts);
+  if (!building.allowed) throw new HttpError(403, building.reason);
+  // A view-only workspace (over its plan's limits) can't build until it fits again.
+  const refused = await getGate()(getDb(), app.orgId, "chat", user.id);
+  if (refused) throw new HttpError(402, refused.message);
+
   const threads = getThreadService();
   if (!(await threads.belongsTo(user.id, appId, threadId))) throw new HttpError(404, "Thread not found");
 
@@ -52,8 +68,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
     : undefined;
   const system: ChatCompletionMessageParam[] = [{ role: "system", content: SYSTEM_PROMPT }];
   // The data sources the user put in this app: the agent works from these unless asked otherwise.
-  const app = await getAppService().get(user.id, appId);
-  if (app?.connections.length) {
+  if (app.connections.length) {
     const list = app.connections.map((connection) => `${connection.name} (${connection.type}, id ${connection.id})`).join("; ");
     system.push({
       role: "system",
@@ -68,7 +83,15 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
   }
 
   const encoder = new TextEncoder();
-  const turn: TurnContext = { userId: user.id, appId, signal: request.signal, dashboards: [] };
+  // Whoever builds here can change the app, so Cloud is told they hold its edit group.
+  const turn: TurnContext = {
+    userId: user.id,
+    groupIds: [appGroups(appId).edit],
+    appId,
+    orgId: app.orgId,
+    signal: request.signal,
+    dashboards: [],
+  };
 
   const trackTurn = (outcome: string, cause: string, turnMessages: ChatCompletionMessageParam[]) => {
     const results = turnMessages.filter((message) => message.role === "tool");
@@ -80,7 +103,7 @@ export const POST = route<Ctx>(async (request, user, { params }) => {
       tool_calls: results.length,
       tool_errors: results.filter((message) => typeof message.content === "string" && message.content.startsWith('{"error":')).length,
       dashboards_changed: turn.dashboards.length,
-    });
+    }, app.orgId);
   };
 
   const body = new ReadableStream({

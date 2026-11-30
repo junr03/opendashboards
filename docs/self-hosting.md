@@ -2,6 +2,18 @@
 
 This fork owns inference orchestration, dashboard generation and repair, script execution, dashboard versions, and chat history. The application makes no OpenUI Cloud or Gateway calls. OpenUI's MIT-licensed language, renderer, dashboard library, and React chat components remain pinned package dependencies. No additional Thesys fork or private repository is necessary for this implementation.
 
+## Upgrading to workspaces
+
+The upstream integration adds workspaces, app sharing, dashboard Sources, and optional Stripe plans while retaining this fork's local inference, dashboard versions, and chat history. Apps now open at `/w/<workspace-id>/apps/<app-id>`; `/apps` opens the last workspace. The account menu still links to Inference settings.
+
+Before upgrading an existing deployment, back up Postgres and its encryption key. Run the normal container startup or `corepack pnpm db:migrate`; do not reset the database. The original `0005_owned-runtime` migration and its recorded timestamp remain unchanged. Upstream's workspace and billing migrations follow it as `0006_orgs` and `0007_billing`, with later timestamps so Drizzle applies them to existing fork databases. Existing owners receive workspaces containing their apps, connections, dashboards, and chats. OAuth tokens move to per-member sign-in rows with their encryption context preserved. Rolling back across that token migration requires restoring the backup or explicitly migrating those rows back.
+
+Local artifacts follow the app's workspace permissions: editors can build and edit, viewers and guests can view, and each member's chat history stays private. Revoking app access also revokes local content and chat access. The built-in password session still authenticates one deployment operator; additional identities require configuring the existing Supabase authentication integration.
+
+Open dashboards check for local version and access changes every 30 seconds while visible and when the tab regains focus. Unchanged versions retain filter selections. Deleted or revoked dashboards clear their rendered content. Editors can inspect the actual queries executed inside local scripts, including SQL parameters, source results, and the script's transformation. Viewers and guests can run permitted dashboards but cannot request this evidence. Traces are request-local and bounded; large values or excess calls are explicitly marked as omitted.
+
+Billing and limits remain disabled unless Stripe plans are configured. Product telemetry remains opt-in through the deployment's own PostHog key and host. Runtime settings use Compose and environment variables, with one existing exception: private-destination rules still require editing the TypeScript configuration and rebuilding, as described in the private-source guide below.
+
 ## Local development
 
 Use Node 24, Docker, and pnpm 9.15.4 (or `corepack pnpm`).

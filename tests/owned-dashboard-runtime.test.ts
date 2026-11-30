@@ -4,10 +4,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDatabase } from "@/lib/db";
-import { apps, appThreads, chatTurns, dashboardArtifacts, dashboardVersions } from "@/lib/db/schema";
+import { apps, appThreads, chatTurns, dashboardArtifacts, dashboardVersions, orgMembers, appGuests } from "@/lib/db/schema";
 import { createArtifactStore } from "@/lib/dashboards/artifacts";
 import { createDashboardService } from "@/lib/dashboards/service";
 import { createDashboardGenerator, validateDocument } from "@/lib/dashboards/generation";
@@ -15,6 +15,7 @@ import { checkScript, runScript } from "@/lib/dashboards/sandbox";
 import { createThreadService } from "@/lib/apps/threads";
 import { createInferenceClient } from "@/lib/inference";
 import { TEST_DATABASE_URL } from "./global-setup";
+import { seedWorkspaces, workspaceOf } from "./orgs";
 
 const { db, pool } = createDatabase(TEST_DATABASE_URL);
 const artifacts = createArtifactStore(db);
@@ -25,9 +26,12 @@ const document = { program, scripts: { script_sales: 'return tools.sales({period
 const source = { name: "sales", description: "Read sales", parameters: { type: "object", properties: { period: { type: "string" } } }, callers: ["dashboard"] as const,
   run: async () => ({ rows: [{ revenue: 10 }] }) };
 
-beforeEach(async () => { await db.execute(sql`TRUNCATE ${apps} CASCADE`); });
+beforeEach(async () => {
+  await db.execute(sql`TRUNCATE ${apps} CASCADE`);
+  await seedWorkspaces(db, ["alice", "bob", "viewer", "guest"]);
+});
 afterAll(async () => { await pool.end(); });
-async function app(userId = "alice") { return (await db.insert(apps).values({ userId, name: "Owned app" }).returning())[0].id; }
+async function app(userId = "alice") { return (await db.insert(apps).values({ userId, orgId: workspaceOf(userId).orgId, name: "Owned app" }).returning())[0].id; }
 
 describe("owned artifacts and history", () => {
   it("imports a legacy document under its original id and refuses replacement or foreign ownership", async () => {
@@ -77,6 +81,43 @@ describe("owned artifacts and history", () => {
     expect(await metadata.remove("alice", id, created.id)).toBe(true);
     expect(await artifacts.read("alice", id, created.id)).toBeNull();
     expect(await db.select().from(dashboardVersions)).toHaveLength(0);
+  });
+
+  it("shares local versions with editors and viewers while keeping each member's chat private", async () => {
+    const id = await app();
+    const { orgId } = workspaceOf("alice");
+    try {
+      await db.insert(orgMembers).values([
+        { orgId, userId: "bob", role: "editor", addedBy: "alice" },
+        { orgId, userId: "viewer", role: "viewer", addedBy: "alice" },
+      ]).onConflictDoNothing();
+      await db.update(apps).set({ teamAccess: "edit" }).where(eq(apps.id, id));
+      await db.insert(appGuests).values({ appId: id, email: "guest@example.com", invitedBy: "alice" });
+      const artifact = await artifacts.create("alice", id, "Shared revenue", document);
+      for (const member of ["bob", "viewer", "guest"]) {
+        expect(await artifacts.read(member, id, artifact.id)).toMatchObject(document);
+      }
+      for (const viewer of ["viewer", "guest"]) {
+        await expect(artifacts.update(viewer, id, artifact.id, 1, document)).rejects.toMatchObject({ status: 409 });
+        await expect(artifacts.create(viewer, id, "Blocked", document)).rejects.toMatchObject({ status: 404 });
+        expect(await metadata.remove(viewer, id, artifact.id)).toBe(false);
+      }
+      expect((await artifacts.update("bob", id, artifact.id, 1, document)).version).toBe(2);
+      const conversation = await threads.create("bob", id, "My own chat");
+      if (!conversation.ok) throw new Error("Editor cannot create a thread");
+      await threads.append("bob", id, conversation.data.id, "turn", [{ role: "user", content: "Private history" }]);
+      expect(await threads.messages("alice", id, conversation.data.id)).toBeNull();
+      await db.update(apps).set({ teamAccess: "private" }).where(eq(apps.id, id));
+      expect(await artifacts.read("bob", id, artifact.id)).toBeNull();
+      expect(await threads.messages("bob", id, conversation.data.id)).toBeNull();
+      await expect(threads.append("bob", id, conversation.data.id, "after-revoke", [])).rejects.toThrow("Thread not found");
+      await db.update(apps).set({ teamAccess: "edit" }).where(eq(apps.id, id));
+      expect(await metadata.remove("bob", id, artifact.id)).toBe(true);
+      expect(await artifacts.read("alice", id, artifact.id)).toBeNull();
+      expect(await db.select().from(dashboardVersions)).toHaveLength(0);
+    } finally {
+      await db.delete(orgMembers).where(and(eq(orgMembers.orgId, orgId), inArray(orgMembers.userId, ["bob", "viewer"])));
+    }
   });
 
   it("appends stopped/tool turns idempotently and cascades all content on app deletion", async () => {

@@ -12,15 +12,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { finishMcpSignIn, startMcpSignIn } from "@/lib/connections/mcp-sign-in";
 import { createConnectionService } from "@/lib/connections/service";
 import { createDatabase } from "@/lib/db";
-import { apps, dataConnections, mcpOAuthSignIns } from "@/lib/db/schema";
+import { apps, connectionSignIns, dataConnections, mcpOAuthSignIns } from "@/lib/db/schema";
 import { plaintextSecretBox } from "@/lib/secrets/plaintext";
 import type { McpConfig } from "@/lib/sources/mcp/catalog";
 import { McpError } from "@/lib/sources/mcp/errors";
-import { discoverOAuth, readOAuthCredential, refreshOAuthTokens, writeOAuthCredential } from "@/lib/sources/mcp/oauth";
+import { clientMetadataDocument, discoverOAuth, readOAuthCredential, refreshOAuthTokens, writeOAuthCredential } from "@/lib/sources/mcp/oauth";
 import { mcpSource, withCredential } from "@/lib/sources/mcp/source";
 import type { ConnectionSource, OpenConnection } from "@/lib/sources/types";
 
 import { TEST_DATABASE_URL } from "./global-setup";
+import { workspaceOf, seedWorkspaces } from "./orgs";
 
 /*
  * A fake authorization server and MCP resource server on https://127.0.0.1,
@@ -38,19 +39,23 @@ const cert = readFileSync(join(certDir, "cert.pem"), "utf8");
 const key = readFileSync(join(certDir, "key.pem"), "utf8");
 const hooks = { allowAddress: (address: string) => address === "127.0.0.1", ca: cert };
 const REDIRECT = "https://app.example.com/api/mcp/oauth/callback";
+const CLIENT_METADATA_URL = "https://app.example.com/oauth/client-metadata.json";
 
 type Mode = {
   issuer?: string;
   pkce?: boolean;
   registration?: boolean;
+  /** The authorization server fetches client metadata documents (CIMD). */
+  cimd?: boolean;
   resource?: string;
   redirectMetadata?: boolean;
   refresh?: "ok" | "invalid_grant" | "down";
 };
 let mode: Mode = {};
 let base = "";
-const codes = new Map<string, { challenge: string; redirectUri: string; resource: string | null }>();
+const codes = new Map<string, { clientId: string; challenge: string; redirectUri: string; resource: string | null }>();
 let refreshCalls = 0;
+let registrations = 0;
 let issued = 0;
 const live = new Set<string>();
 
@@ -76,6 +81,7 @@ beforeAll(async () => {
         authorization_endpoint: `${base}/authorize`,
         token_endpoint: `${base}/token`,
         ...(mode.registration === false ? {} : { registration_endpoint: `${base}/register` }),
+        ...(mode.cimd ? { client_id_metadata_document_supported: true } : {}),
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
         token_endpoint_auth_methods_supported: ["none"],
@@ -88,6 +94,7 @@ beforeAll(async () => {
     req.on("data", (chunk) => (body += chunk));
     req.on("end", () => {
       if (url.pathname === "/register") {
+        registrations++;
         const metadata = JSON.parse(body);
         return json(201, { client_id: "client-1", ...metadata });
       }
@@ -97,8 +104,14 @@ beforeAll(async () => {
           const entry = codes.get(form.get("code") ?? "");
           codes.delete(form.get("code") ?? "");
           const verifierHash = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
-          if (!entry || verifierHash !== entry.challenge || form.get("redirect_uri") !== entry.redirectUri || form.get("resource") !== entry.resource) {
-            return json(400, { error: "invalid_grant", error_description: "bad code, verifier, redirect or resource" });
+          if (
+            !entry ||
+            verifierHash !== entry.challenge ||
+            form.get("client_id") !== entry.clientId ||
+            form.get("redirect_uri") !== entry.redirectUri ||
+            form.get("resource") !== entry.resource
+          ) {
+            return json(400, { error: "invalid_grant", error_description: "bad code, client, verifier, redirect or resource" });
           }
           return json(200, tokens());
         }
@@ -131,6 +144,7 @@ function approve(authorizationUrl: string) {
   const url = new URL(authorizationUrl);
   const code = `code-${codes.size + 1}-${Math.random().toString(36).slice(2)}`;
   codes.set(code, {
+    clientId: url.searchParams.get("client_id") ?? "",
     challenge: url.searchParams.get("code_challenge") ?? "",
     redirectUri: url.searchParams.get("redirect_uri") ?? "",
     resource: url.searchParams.get("resource"),
@@ -149,7 +163,9 @@ const deps = { service, testHooks: hooks, redirectUri: REDIRECT };
 
 beforeEach(async () => {
   mode = {};
+  registrations = 0;
   await db.execute(sql`TRUNCATE ${apps}, ${dataConnections}, ${mcpOAuthSignIns} CASCADE`);
+  await seedWorkspaces(db, ["alice", "mallory"]);
 });
 afterAll(() => pool.end());
 
@@ -183,7 +199,7 @@ describe("discovery", () => {
 
 describe("signing in", () => {
   it("starts with PKCE and the resource, finishes for the same user, and stores tokens sealed", async () => {
-    const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!started.ok) throw new Error(started.error.code);
     const authorize = new URL(started.data.authorizationUrl);
     expect(authorize.origin + authorize.pathname).toBe(`${base}/authorize`);
@@ -199,15 +215,18 @@ describe("signing in", () => {
     const finished = await finishMcpSignIn("alice", approve(started.data.authorizationUrl), deps);
     expect(finished).toMatchObject({ ok: true });
     const [row] = await db.select().from(dataConnections);
-    expect(row).toMatchObject({ userId: "alice", type: "mcp", status: "ok", credentialHint: "signed in" });
+    // Requires sign-in unless chosen otherwise; the tokens are Alice's own sign-in to it, never on the connection.
+    expect(row).toMatchObject({ userId: "alice", type: "mcp", sharing: "personal", secret: null, credentialHint: "signed in" });
     expect((row.config as McpConfig).oauth).toMatchObject({ issuer: base, resource: `${base}/mcp` });
-    const credential = readOAuthCredential(await plaintextSecretBox.open(row.secret!, { purpose: "", userId: "", connectionId: "" }));
+    const [signIn] = await db.select().from(connectionSignIns);
+    expect(signIn).toMatchObject({ connectionId: row.id, userId: "alice", status: "ok" });
+    const credential = readOAuthCredential(await plaintextSecretBox.open(signIn.secret, { purpose: "", userId: "", connectionId: "" }));
     expect(credential.tokens).toMatchObject({ access_token: "at-" + issued, refresh_token: "rt-" + issued });
     expect(await db.select().from(mcpOAuthSignIns)).toHaveLength(0);
   });
 
   it("can't be finished twice", async () => {
-    const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!started.ok) throw new Error(started.error.code);
     const params = approve(started.data.authorizationUrl);
     expect(await finishMcpSignIn("alice", params, deps)).toMatchObject({ ok: true });
@@ -215,7 +234,7 @@ describe("signing in", () => {
   });
 
   it("can't be finished by another user, and the owner still can", async () => {
-    const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!started.ok) throw new Error(started.error.code);
     const params = approve(started.data.authorizationUrl);
     expect(await finishMcpSignIn("mallory", params, deps)).toMatchObject({ ok: false, error: { code: "oauth_expired" } });
@@ -226,7 +245,7 @@ describe("signing in", () => {
 
   it("expires", async () => {
     const quick = createConnectionService({ db, secrets: () => plaintextSecretBox, sources: () => mcpSource as unknown as ConnectionSource, signInTtlMs: 1 });
-    const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, { ...deps, service: quick });
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, { ...deps, service: quick });
     if (!started.ok) throw new Error(started.error.code);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(await finishMcpSignIn("alice", approve(started.data.authorizationUrl), deps)).toMatchObject({ ok: false, error: { code: "oauth_expired" } });
@@ -234,7 +253,7 @@ describe("signing in", () => {
 
   it("refuses a callback from another authorization server, or without iss when it's promised", async () => {
     for (const iss of ["https://evil.example.com", null]) {
-      const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+      const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
       if (!started.ok) throw new Error(started.error.code);
       const params = approve(started.data.authorizationUrl);
       if (iss) params.set("iss", iss);
@@ -245,7 +264,7 @@ describe("signing in", () => {
   });
 
   it("uses up the sign-in when the user declines", async () => {
-    const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!started.ok) throw new Error(started.error.code);
     const state = new URL(started.data.authorizationUrl).searchParams.get("state") ?? "";
     const declined = new URLSearchParams({ error: "access_denied", state });
@@ -253,47 +272,146 @@ describe("signing in", () => {
     expect(await db.select().from(mcpOAuthSignIns)).toHaveLength(0);
   });
 
+  it("says where a declined sign-in started, to go back there (N-9)", async () => {
+    const APP = `/w/${workspaceOf("alice").orgId}/apps/0f8fad5b-d9cb-469f-a165-70867728950e`;
+    const first = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
+    if (!first.ok) throw new Error(first.error.code);
+    const created = await finishMcpSignIn("alice", approve(first.data.authorizationUrl), deps);
+    if (!created.ok) throw new Error(created.error.code);
+    const again = await startMcpSignIn(workspaceOf("alice"), { connectionId: created.data.id, returnTo: APP }, deps);
+    if (!again.ok) throw new Error(again.error.code);
+    const state = new URL(again.data.authorizationUrl).searchParams.get("state") ?? "";
+    expect(await finishMcpSignIn("alice", new URLSearchParams({ error: "access_denied", state }), deps)).toMatchObject({
+      ok: false,
+      from: { orgId: workspaceOf("alice").orgId, returnTo: APP },
+    });
+    // A callback that matches no sign-in of theirs says nothing about where it came from.
+    expect(await finishMcpSignIn("alice", new URLSearchParams({ error: "access_denied", state }), deps)).toMatchObject({ ok: false, from: null });
+  });
+
+  it("signs in to the workspace's connection to the same server instead of adding another", async () => {
+    const first = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
+    if (!first.ok) throw new Error(first.error.code);
+    expect(first.data.existing).toBeNull();
+    const created = await finishMcpSignIn("alice", approve(first.data.authorizationUrl), deps);
+    if (!created.ok) throw new Error(created.error.code);
+
+    const second = await startMcpSignIn(workspaceOf("alice"), { name: "Linear again", url: `${base}/mcp` }, deps);
+    if (!second.ok) throw new Error(second.error.code);
+    expect(second.data.existing).toBe("Linear");
+    expect(await finishMcpSignIn("alice", approve(second.data.authorizationUrl), deps)).toMatchObject({ ok: true, data: { id: created.data.id } });
+    expect(await db.select().from(dataConnections)).toHaveLength(1);
+    expect(await db.select().from(connectionSignIns)).toHaveLength(1);
+  });
+
+  it("adds a sign-in shared with the workspace when asked to", async () => {
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp`, sharing: "org" }, deps);
+    if (!started.ok) throw new Error(started.error.code);
+    expect(await finishMcpSignIn("alice", approve(started.data.authorizationUrl), deps)).toMatchObject({ ok: true });
+    expect((await db.select().from(dataConnections))[0]).toMatchObject({ sharing: "org", secret: null });
+  });
+
   it("says when a server can't register OpenDashboards automatically", async () => {
     mode = { registration: false };
-    expect(await startMcpSignIn("alice", { name: "GitHub", url: `${base}/mcp` }, deps)).toMatchObject({
+    expect(await startMcpSignIn(workspaceOf("alice"), { name: "GitHub", url: `${base}/mcp` }, deps)).toMatchObject({
       ok: false,
       error: { code: "oauth_unsupported" },
     });
   });
 
   it("signs in again to an existing connection, keeping its id", async () => {
-    const first = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const first = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!first.ok) throw new Error(first.error.code);
     const created = await finishMcpSignIn("alice", approve(first.data.authorizationUrl), deps);
     if (!created.ok) throw new Error(created.error.code);
-    const again = await startMcpSignIn("alice", { connectionId: created.data.id }, deps);
+    const again = await startMcpSignIn(workspaceOf("alice"), { connectionId: created.data.id }, deps);
     if (!again.ok) throw new Error(again.error.code);
     expect(await finishMcpSignIn("alice", approve(again.data.authorizationUrl), deps)).toMatchObject({ ok: true, data: { id: created.data.id } });
     expect(await db.select().from(dataConnections)).toHaveLength(1);
     // Someone else's connection can't be signed in to again.
-    expect(await startMcpSignIn("mallory", { connectionId: created.data.id }, deps)).toMatchObject({ ok: false, error: { code: "not_found" } });
+    expect(await startMcpSignIn(workspaceOf("mallory"), { connectionId: created.data.id }, deps)).toMatchObject({ ok: false, error: { code: "not_found" } });
+  });
+});
+
+describe("client metadata documents (CIMD)", () => {
+  const cimdDeps = { ...deps, clientMetadataUrl: CLIENT_METADATA_URL };
+
+  /** Signs Alice in to the fake server, returning the client id it signed in as. */
+  async function signIn(using: Parameters<typeof startMcpSignIn>[2]) {
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, using);
+    if (!started.ok) throw new Error(started.error.code);
+    const clientId = new URL(started.data.authorizationUrl).searchParams.get("client_id");
+    // The code exchange must name the same client (the fake token endpoint checks it).
+    expect(await finishMcpSignIn("alice", approve(started.data.authorizationUrl), using)).toMatchObject({ ok: true });
+    const [signedIn] = await db.select().from(connectionSignIns);
+    const credential = readOAuthCredential(await plaintextSecretBox.open(signedIn.secret, { purpose: "", userId: "", connectionId: "" }));
+    expect(credential.client.client_id).toBe(clientId);
+    return clientId;
+  }
+
+  it("signs in as the document's URL, without registering, where the server fetches documents", async () => {
+    mode = { cimd: true };
+    expect(await signIn(cimdDeps)).toBe(CLIENT_METADATA_URL);
+    expect(registrations).toBe(0);
+  });
+
+  it("signs in to a server that only supports documents", async () => {
+    mode = { cimd: true, registration: false };
+    expect(await signIn(cimdDeps)).toBe(CLIENT_METADATA_URL);
+  });
+
+  it("registers where the server doesn't fetch documents", async () => {
+    expect(await signIn(cimdDeps)).toBe("client-1");
+    expect(registrations).toBe(1);
+  });
+
+  it("registers where OpenDashboards doesn't serve its document (locally)", async () => {
+    mode = { cimd: true };
+    expect(await signIn({ ...deps, clientMetadataUrl: null })).toBe("client-1");
+  });
+
+  it("describes a public client whose id is the document's own URL", () => {
+    expect(clientMetadataDocument(CLIENT_METADATA_URL, REDIRECT)).toEqual({
+      client_id: CLIENT_METADATA_URL,
+      client_name: "OpenDashboards",
+      client_uri: "https://app.example.com",
+      redirect_uris: [REDIRECT],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+    });
   });
 });
 
 describe("coming back to where the sign-in started", () => {
-  const APP = "/apps/0f8fad5b-d9cb-469f-a165-70867728950e/dashboards/7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  const APP = "/w/3b241101-e2bb-4255-8caf-4136c566a962/apps/0f8fad5b-d9cb-469f-a165-70867728950e/7c9e6679-7425-40de-944b-e07fc1f90ae7";
 
   it("returns to the dashboard it was started from", async () => {
-    const first = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const first = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!first.ok) throw new Error(first.error.code);
     const created = await finishMcpSignIn("alice", approve(first.data.authorizationUrl), deps);
     if (!created.ok) throw new Error(created.error.code);
     expect(created.data.returnTo).toBeNull();
 
-    const again = await startMcpSignIn("alice", { connectionId: created.data.id, returnTo: APP }, deps);
+    const again = await startMcpSignIn(workspaceOf("alice"), { connectionId: created.data.id, returnTo: APP }, deps);
     if (!again.ok) throw new Error(again.error.code);
     expect(await finishMcpSignIn("alice", approve(again.data.authorizationUrl), deps)).toMatchObject({ ok: true, data: { returnTo: APP } });
   });
 
-  it.each(["https://evil.example.com/apps/x", "//evil.example.com", "/connections", "/apps/../connections", "/apps/not-an-id", `${APP}?next=https://evil.example.com`])(
+  it.each([
+    "https://evil.example.com/apps/x",
+    "//evil.example.com",
+    "/connections",
+    "/w/3b241101-e2bb-4255-8caf-4136c566a962/connections",
+    "/w/3b241101-e2bb-4255-8caf-4136c566a962/apps/../connections",
+    "/w/not-an-id/apps/0f8fad5b-d9cb-469f-a165-70867728950e",
+    // The address before workspaces were in it.
+    "/apps/0f8fad5b-d9cb-469f-a165-70867728950e",
+    `${APP}?next=https://evil.example.com`,
+  ])(
     "refuses %j as a place to return to",
     async (returnTo) => {
-      expect(await startMcpSignIn("alice", { connectionId: "0f8fad5b-d9cb-469f-a165-70867728950e", returnTo }, deps)).toMatchObject({
+      expect(await startMcpSignIn(workspaceOf("alice"), { connectionId: "0f8fad5b-d9cb-469f-a165-70867728950e", returnTo }, deps)).toMatchObject({
         ok: false,
         error: { code: "validation" },
       });
@@ -303,7 +421,7 @@ describe("coming back to where the sign-in started", () => {
 
 describe("refreshing", () => {
   async function signedIn(): Promise<OpenConnection<McpConfig>> {
-    const started = await startMcpSignIn("alice", { name: "Linear", url: `${base}/mcp` }, deps);
+    const started = await startMcpSignIn(workspaceOf("alice"), { name: "Linear", url: `${base}/mcp` }, deps);
     if (!started.ok) throw new Error(started.error.code);
     const finished = await finishMcpSignIn("alice", approve(started.data.authorizationUrl), deps);
     if (!finished.ok) throw new Error(finished.error.code);
@@ -339,7 +457,7 @@ describe("refreshing", () => {
     );
     expect(refreshCalls - before).toBe(1);
     expect(new Set(tokensSeen).size).toBe(1);
-    const stored = (await db.select().from(dataConnections).where(eq(dataConnections.id, connection.id)))[0];
+    const stored = (await db.select().from(connectionSignIns).where(eq(connectionSignIns.connectionId, connection.id)))[0];
     expect(stored.status).toBe("ok");
   });
 
@@ -357,7 +475,7 @@ describe("refreshing", () => {
           retest: (connection: OpenConnection<McpConfig>) => withCredential(connection, async () => {}, hooks).then(() => []),
         }) as unknown as ConnectionSource,
     });
-    const statusOf = async (id: string) => (await db.select().from(dataConnections).where(eq(dataConnections.id, id)))[0].status;
+    const statusOf = async (id: string) => (await db.select().from(connectionSignIns).where(eq(connectionSignIns.connectionId, id)))[0].status;
 
     it("renews an expired access token instead of marking a working sign-in invalid", async () => {
       const connection = await expireSoon(await signedIn());
@@ -396,8 +514,8 @@ describe("refreshing", () => {
     mode = { refresh: "invalid_grant" };
     const error = await withCredential(connection, async () => "unused", hooks).catch((e: unknown) => e);
     expect((error as McpError).code).toBe("reauth_required");
-    const [row] = await db.select().from(dataConnections);
-    expect(row).toMatchObject({ status: "invalid", credentialHint: "sign-in expired" });
+    const [row] = await db.select().from(connectionSignIns);
+    expect(row).toMatchObject({ status: "invalid" });
     expect(readOAuthCredential((await service.open("alice", connection.id, "mcp"))!.credential).tokens).toBeNull();
     expect(mcpSource.toError(error)).toMatchObject({ status: "invalid", error: { code: "reauth_required" } });
   });
@@ -408,7 +526,7 @@ describe("refreshing", () => {
     mode = { refresh: "down" };
     const error = await withCredential(connection, async () => "unused", hooks).catch((e: unknown) => e);
     expect((error as McpError).code).not.toBe("reauth_required");
-    const [row] = await db.select().from(dataConnections);
+    const [row] = await db.select().from(connectionSignIns);
     expect(row.status).toBe("ok");
     expect(readOAuthCredential((await service.open("alice", connection.id, "mcp"))!.credential).tokens?.refresh_token).toBe(before?.refresh_token);
   });

@@ -3,18 +3,21 @@ import "server-only";
 import { buildMessage, parseMessage } from "@openuidev/lang-core";
 import { currentInferenceModel } from "@/lib/inference/selection";
 import { getDb } from "@/lib/db";
+import { getGate } from "@/lib/plans";
 import { getInference } from "@/lib/inference";
 import { ToolError, toolsFor, type Tool, type ToolContext } from "@/lib/tools";
 import { createArtifactStore, type Artifact } from "./artifacts";
 import { DashboardError } from "./errors";
 import { createDashboardGenerator } from "./generation";
 import { runScript } from "./sandbox";
+import type { createSourceTrace } from "./provenance";
+import type { DashboardDocument } from "./artifacts";
 import { createDashboardService, type DashboardService } from "./service";
 
 export { DashboardError } from "./errors";
 let service: DashboardService | undefined;
 export function getDashboardService(): DashboardService {
-  service ??= createDashboardService({ db: getDb() });
+  service ??= createDashboardService({ db: getDb(), gate: getGate() });
   return service;
 }
 export const getArtifacts = () => createArtifactStore(getDb());
@@ -47,19 +50,40 @@ export function getDashboards() {
     },
     interpreter: {
       async execute(input: { id: string; version?: string; name: string; arguments?: Record<string, unknown> }, context: ToolContext,
-        options: { signal: AbortSignal; timeoutMs?: number }) {
+        options: { signal: AbortSignal; timeoutMs?: number; trace?: ReturnType<typeof createSourceTrace> }) {
         const signal = AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 120_000)]);
         const version = input.version === undefined ? undefined : Number(input.version);
         if (version !== undefined && (!Number.isSafeInteger(version) || version < 1)) throw new DashboardError("Invalid version", "invalid_version");
         const artifact = await store.read(context.userId, context.appId, input.id, version);
         if (!artifact) throw new DashboardError("Dashboard content not found. Legacy Cloud dashboards must be imported first.", "not_found", 404);
-        const run = Object.fromEntries(tools.map((tool) => [tool.name, (args: Record<string, unknown>) => asDataTool(tool).execute(args, context, { signal })]));
-        if (Object.hasOwn(run, input.name)) return run[input.name](input.arguments ?? {});
-        if (!Object.hasOwn(artifact.scripts, input.name)) throw new DashboardError("Unknown dashboard query", "tool_not_found", 404);
-        return runScript(artifact.scripts[input.name], input.arguments ?? {}, run, { signal });
+        return executeDashboardQuery(artifact, input, tools, context, { signal, trace: options.trace });
       },
     },
   };
+}
+
+/** The same execution path for direct queries and calls made inside local scripts. */
+export async function executeDashboardQuery(
+  artifact: DashboardDocument,
+  input: { name: string; arguments?: Record<string, unknown> },
+  tools: Tool[],
+  context: ToolContext,
+  { signal, trace }: { signal: AbortSignal; trace?: ReturnType<typeof createSourceTrace> },
+) {
+  const run = Object.fromEntries(tools.map(tool => [tool.name, async (args: Record<string, unknown>) => {
+    try {
+      const result = await asDataTool(tool).execute(args, context, { signal });
+      trace?.record({ name: tool.name, arguments: args, result });
+      return result;
+    } catch (error) {
+      trace?.record({ name: tool.name, arguments: args, error: error instanceof Error ? error.message : "Query failed" });
+      throw error;
+    }
+  }]));
+  if (Object.hasOwn(run, input.name)) return run[input.name](input.arguments ?? {});
+  if (!Object.hasOwn(artifact.scripts, input.name)) throw new DashboardError("Unknown dashboard query", "tool_not_found", 404);
+  trace?.script(artifact.scripts[input.name]);
+  return runScript(artifact.scripts[input.name], input.arguments ?? {}, run, { signal });
 }
 
 export async function readDashboard(userId: string, appId: string, artifactId: string): Promise<
