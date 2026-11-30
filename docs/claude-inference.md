@@ -78,6 +78,11 @@ tools are disabled. User/project settings and external MCP configurations are
 excluded. Each request runs in a temporary empty directory with a minimal
 environment; only the dedicated Claude configuration directory persists.
 
+App tool names in prompts and stored history (such as `list_connections`) are
+aliased to their registered MCP names (`mcp__opendashboards__list_connections`)
+in both the native executor and stream adapter. Unregistered tools still fail
+with “Claude requested an unavailable tool.”
+
 App PostgreSQL remains the conversation source of truth. A fresh native session
 receives prior messages as role-tagged JSON context; reasoning stays inside the
 native runtime during that turn. It is not resumed across app turns. Dashboard

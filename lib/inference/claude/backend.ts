@@ -123,6 +123,10 @@ export function createClaudeBackend(settings: Settings, dependencies: { query?: 
       const prompt = claudePrompt(request.messages);
       server = claudeTools(request.tools, request.context, signal, () => { since = performance.now(); });
       const allowed = new Set(request.tools.map(tool => prefix + tool.name));
+      // App instructions and stored history use short names. Resolve them in
+      // both the native executor and streamed output to the same registered tool.
+      const aliases = new Map(request.tools.map(tool => [tool.name, prefix + tool.name]));
+      const resolveToolName = (name: string) => aliases.get(name) ?? name;
       const env = { ...claudeEnvironment(settings.directory, workspace), CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxTokens) };
       const input = async function* (): AsyncGenerator<SDKUserMessage> {
         yield { type: "user", session_id: "", parent_tool_use_id: null, message: { role: "user", content: prompt.prompt } };
@@ -132,11 +136,11 @@ export function createClaudeBackend(settings: Settings, dependencies: { query?: 
       native = nativeQuery({ prompt: input(), options: {
         pathToClaudeCodeExecutable: executable, abortController: abort, cwd: workspace, env,
         model: request.model, systemPrompt: prompt.system, maxTurns: request.maxRounds,
-        tools: [], allowedTools: [...allowed], strictMcpConfig: true,
+        tools: [], allowedTools: [...allowed], toolAliases: Object.fromEntries(aliases), strictMcpConfig: true,
         mcpServers: request.tools.length ? { opendashboards: { type: "sdk", name: "opendashboards", instance: server } } : {},
         settingSources: [], settings: { forceLoginMethod: "claudeai" },
         persistSession: false, includePartialMessages: true, permissionMode: "default",
-        canUseTool: async (name, input) => allowed.has(name) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Only registered OpenDashboards tools are available." },
+        canUseTool: async (name, input) => allowed.has(resolveToolName(name)) ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: "Only registered OpenDashboards tools are available." },
         stderr: () => {}, // Native diagnostics may contain prompt text or credential paths.
       } });
       for await (const raw of native) {
@@ -152,7 +156,7 @@ export function createClaudeBackend(settings: Settings, dependencies: { query?: 
           } else if (event.type === "content_block_start") {
             const block = object(event.content_block);
             if (block.type === "tool_use") {
-              const name = String(block.name);
+              const name = resolveToolName(String(block.name));
               if (!allowed.has(name)) throw new InferenceError("unknown_tool", "Claude requested an unavailable tool.");
               const tool = { id: String(block.id), name: name.slice(prefix.length), arguments: "" };
               calls.set(Number(event.index), tool);
