@@ -78,6 +78,37 @@ describe("Claude native backend", () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/private-|operator@example/);
   });
 
+  it("resolves short app tool names from prompts and history without enabling other tools", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const req = request();
+    req.messages.push(
+      { role: "assistant", content: null, tool_calls: [{ id: "old", type: "function", function: { name: "get_sources", arguments: "{}" } }] },
+      { role: "tool", tool_call_id: "old", content: "prior-source" },
+    );
+    const mock = fixture(async function* ({ options }) {
+      yield start("short_name_round");
+      yield event({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "short_call", name: "get_sources", input: {} } });
+      yield event({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"name":"source"}' } });
+      yield* end("tool_use");
+      expect(options.toolAliases).toEqual({ get_sources: toolName });
+      for (const name of ["get_sources", toolName]) {
+        expect(await options.canUseTool!(name, { name: "source" }, { signal: req.signal, toolUseID: "short_call", requestId: "allow" })).toMatchObject({ behavior: "allow" });
+      }
+      for (const name of ["Bash", "not_registered", "mcp__other__get_sources"]) {
+        expect(await options.canUseTool!(name, {}, { signal: req.signal, toolUseID: "denied", requestId: "deny" })).toMatchObject({ behavior: "deny" });
+      }
+      yield { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "short_call", content: "source-result" }] } };
+      yield start("final_round"); yield delta("Done."); yield* end(); yield result;
+    });
+    const run = backend(mock.query).runAgent(req);
+    await expect(run.done()).resolves.toBeUndefined();
+    expect(run.messages.slice(req.messages.length)).toMatchObject([
+      { role: "assistant", tool_calls: [{ id: "short_call", function: { name: "get_sources", arguments: '{"name":"source"}' } }] },
+      { role: "tool", tool_call_id: "short_call", content: "source-result" },
+      { role: "assistant", content: "Done." },
+    ]);
+  });
+
   it("returns a complete buffered dashboard response and records its phase without TTFT", async () => {
     vi.spyOn(console, "info").mockImplementation(() => {});
     const mock = fixture(async function* ({ options }) {
@@ -115,6 +146,7 @@ describe("Claude native backend", () => {
     });
     const run = backend(mock.query).runAgent(request());
     await expect(run.done()).rejects.toThrow();
+    if (mode === "unknown-tool") await expect(run.done()).rejects.toMatchObject({ code: "unknown_tool", message: "Claude requested an unavailable tool." });
     await run.done().catch(error => expect(error.message).not.toMatch(/private-/));
     expect(mock.close).toHaveBeenCalledOnce();
   });
